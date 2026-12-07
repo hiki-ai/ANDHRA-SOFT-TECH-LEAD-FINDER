@@ -15,7 +15,7 @@ import os
 import sys
 import uuid
 from datetime import datetime, timezone
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_auth
 from ..config.firebase import get_firestore_db
 from ..models.table_preset import (
@@ -209,7 +209,7 @@ def create_preset():
 
     preset_id = f"preset_{uuid.uuid4().hex[:8]}"
     now_iso = datetime.now(timezone.utc).isoformat()
-    user_id = getattr(request, 'current_user', {}).get('uid', 'admin')
+    user_id = getattr(g, 'current_user', {}).get('uid', 'admin')
 
     new_preset = {
         "id": preset_id,

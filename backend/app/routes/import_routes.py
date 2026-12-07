@@ -18,7 +18,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 import pandas as pd
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_auth
 from ..config.firebase import get_firestore_db
 from ..services.duplicate_service import DuplicateService
@@ -198,7 +198,7 @@ def execute_import():
         }), 400
 
     filename: str = file.filename
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
 
     mapping_raw = request.form.get('mapping')

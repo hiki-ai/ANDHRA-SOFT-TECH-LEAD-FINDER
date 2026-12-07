@@ -127,21 +127,11 @@ class TrialService:
         """
         # 1. Check paid subscription first
         from .subscription_service import SubscriptionService
-        sub = SubscriptionService.get_current_subscription(user_id)
-        if sub and sub.get('status') == 'active':
-            plan_id = str(sub.get('plan_id') or 'basic')
-            from .plan_service import PlanService
-            plan = PlanService.get_plan_by_id(plan_id)
-            plan_limits = plan.get('limits', {}) if plan else {}
-            ext_limit = plan_limits.get('extraction_limit', 5000)
-            if ext_limit == -1:  # Unlimited
-                return True, 999999, "active_subscription_unlimited"
-            # Get current cycle usage
-            used = SubscriptionService.get_cycle_usage(user_id, sub.get('started_at'))
-            remaining = max(0, ext_limit - used)
-            if remaining <= 0:
+        allowance = SubscriptionService.check_user_allowance(user_id)
+        if allowance.get('has_active_subscription'):
+            if not allowance.get('can_extract') or allowance.get('remaining_leads', 0) <= 0:
                 return False, 0, "subscription_limit_reached"
-            return True, remaining, "active_subscription"
+            return True, allowance.get('remaining_leads', 0), "active_subscription"
 
         # 2. Check trial
         trial = TrialService.get_user_trial(user_id)

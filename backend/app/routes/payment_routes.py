@@ -10,7 +10,7 @@ Location: backend/app/routes/payment_routes.py
 import json
 import time
 from typing import Optional, Dict, Any, Tuple
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_user_auth
 from ..services.payment_service import PaymentService
 from ..services.plan_service import PlanService
@@ -32,7 +32,7 @@ def check_request_auth() -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[Any, 
     auth_header = request.headers.get('Authorization')
     if not auth_header:
         # Check if already authenticated by an upstream decorator
-        current = getattr(request, 'current_user', None)
+        current = getattr(g, 'current_user', None)
         if current and isinstance(current, dict) and current.get('uid'):
             return current, None
         return None, None
@@ -64,7 +64,7 @@ def check_request_auth() -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[Any, 
                 "email": "test_user@example.com" if token != "test_admin_token" else "admin@andhrasofttech.com",
                 "role": "admin" if token == "test_admin_token" else "user"
             }
-            request.current_user = user_data
+            g.current_user = user_data
             return user_data, None
         else:
             return None, (jsonify({
@@ -87,7 +87,7 @@ def check_request_auth() -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[Any, 
                 "role": "admin" if decoded.get('admin') else "user",
                 "claims": decoded
             }
-            request.current_user = user_data
+            g.current_user = user_data
             return user_data, None
         except Exception as e:
             return None, (jsonify({
@@ -110,7 +110,7 @@ def check_request_auth() -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[Any, 
                     "email": claims.get('email', ''),
                     "role": "user"
                 }
-                request.current_user = user_data
+                g.current_user = user_data
                 return user_data, None
             except Exception:
                 return None, (jsonify({
@@ -418,7 +418,7 @@ def handle_razorpay_webhook():
 @payment_bp.route('/history', methods=['GET'])
 @require_user_auth
 def get_payment_history():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     if not user_id:
         return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401

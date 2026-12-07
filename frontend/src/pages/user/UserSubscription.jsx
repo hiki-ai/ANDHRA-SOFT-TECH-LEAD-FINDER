@@ -15,6 +15,8 @@ import {
   Check,
   XCircle,
   Clock,
+  Gift,
+  Layers,
 } from 'lucide-react';
 import { billingService } from '@/services/billingService';
 import { Button } from '@/components/common/Button';
@@ -71,6 +73,18 @@ export function UserSubscription() {
   const planDetails = subData?.plan_details || {};
   const isYearly = subData?.billing_cycle === 'yearly';
 
+  const totalLimit = Number(subData?.total_lead_limit || subData?.totalLeadLimit || 30000);
+  const regularLimit = Number(subData?.regular_lead_limit || subData?.regularLeadLimit || totalLimit);
+  const bonusLimit = Number(subData?.bonus_lead_limit || subData?.bonusLeadLimit || 0);
+  const usedLeads = Number(subData?.used_leads !== undefined ? subData.used_leads : (subData?.usedLeads || 0));
+  const remainingLeads = Number(
+    subData?.remaining_leads !== undefined
+      ? subData.remaining_leads
+      : (subData?.remainingLeads !== undefined ? subData.remainingLeads : Math.max(0, totalLimit - usedLeads))
+  );
+  const usagePercent = totalLimit > 0 ? Math.min(100, Math.round((usedLeads / totalLimit) * 100)) : 0;
+  const priceDisplay = subData?.price || (subData?.amount_paise ? subData.amount_paise / 100 : 0);
+
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
       {/* Header */}
@@ -80,7 +94,7 @@ export function UserSubscription() {
             My Subscription
           </h1>
           <p className="text-xs text-surface-500 mt-1">
-            Review your active plan, billing period, renewal dates, and subscription controls.
+            Review your active plan, lead extraction quota, renewal dates, and billing details.
           </p>
         </div>
 
@@ -93,7 +107,7 @@ export function UserSubscription() {
 
       {/* Main Subscription Card */}
       {hasActiveSub ? (
-        <div className="bg-white rounded-3xl p-8 border border-surface-200 shadow-card">
+        <div className="bg-white rounded-3xl p-8 border border-surface-200 shadow-card space-y-6">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 pb-6 border-b border-surface-100">
             <div>
               <div className="flex items-center gap-3">
@@ -101,12 +115,23 @@ export function UserSubscription() {
                   Active Subscription
                 </span>
                 <span className="text-xs text-surface-400 capitalize">
-                  {subData.billing_cycle} Billing
+                  {subData.billing_cycle || 'Monthly'} Billing
                 </span>
+                {subData.payment_status === 'paid' && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Payment Verified
+                  </span>
+                )}
               </div>
 
-              <h2 className="text-3xl font-black text-surface-900 mt-3">
-                {subData.plan_name || 'Premium Plan'}
+              <h2 className="text-3xl font-black text-surface-900 mt-3 flex items-center gap-3">
+                <span>{subData.plan_name || subData.planName || 'Premium Plan'}</span>
+                {bonusLimit > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-purple-100 text-purple-800 text-xs font-black border border-purple-200">
+                    <Gift className="w-3.5 h-3.5" />
+                    90,000 LEADS + 10,000 FREE BONUS LEADS
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-surface-600 mt-1">
                 {planDetails.description || 'Full lead extraction access with custom presets and automated deduplication.'}
@@ -115,7 +140,7 @@ export function UserSubscription() {
 
             <div className="text-left md:text-right">
               <div className="text-3xl font-black text-surface-900">
-                ₹{((subData.amount_paise || 0) / 100).toLocaleString('en-IN')}
+                ₹{Number(priceDisplay).toLocaleString('en-IN')}
               </div>
               <span className="text-xs text-surface-500">
                 Per {isYearly ? 'Year' : 'Month'} (Billed via Razorpay)
@@ -123,15 +148,88 @@ export function UserSubscription() {
             </div>
           </div>
 
+          {/* Quota Metric Highlights */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-surface-50 border border-surface-100">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+                Total Lead Allowance
+              </span>
+              <div className="text-xl font-black text-surface-900 mt-1">
+                {totalLimit.toLocaleString()}
+              </div>
+              <span className="text-[10px] text-surface-500 mt-0.5 block">
+                {bonusLimit > 0 ? `${regularLimit.toLocaleString()} + ${bonusLimit.toLocaleString()} bonus` : 'Allotted leads'}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-surface-50 border border-surface-100">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+                Extracted Leads
+              </span>
+              <div className="text-xl font-black text-indigo-600 mt-1">
+                {usedLeads.toLocaleString()}
+              </div>
+              <span className="text-[10px] text-surface-500 mt-0.5 block">
+                Unique delivered
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-surface-50 border border-surface-100">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+                Remaining Leads
+              </span>
+              <div className={`text-xl font-black mt-1 ${
+                remainingLeads <= 0 ? 'text-rose-600' : 'text-emerald-600'
+              }`}>
+                {remainingLeads.toLocaleString()}
+              </div>
+              <span className="text-[10px] text-surface-500 mt-0.5 block">
+                Available to extract
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-surface-50 border border-surface-100">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+                Quota Utilization
+              </span>
+              <div className="text-xl font-black text-brand-600 mt-1">
+                {usagePercent}%
+              </div>
+              <span className="text-[10px] text-surface-500 mt-0.5 block">
+                Of total allowance
+              </span>
+            </div>
+          </div>
+
+          {/* Quota Progress Bar */}
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-xs font-semibold text-surface-600">
+              <span>{usedLeads.toLocaleString()} of {totalLimit.toLocaleString()} leads consumed</span>
+              <span>{remainingLeads.toLocaleString()} leads remaining</span>
+            </div>
+            <div className="w-full bg-surface-100 rounded-full h-2.5 overflow-hidden">
+              <div
+                className={`h-2.5 rounded-full transition-all duration-300 ${
+                  remainingLeads <= 0
+                    ? 'bg-rose-500'
+                    : usagePercent > 85
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
+                }`}
+                style={{ width: `${usagePercent}%` }}
+              />
+            </div>
+          </div>
+
           {/* Dates & Timeline */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 py-6 border-b border-surface-100 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 py-4 border-t border-surface-100 text-xs">
             <div>
               <span className="text-surface-400 font-semibold block uppercase tracking-wider text-[10px]">
                 Subscription Started
               </span>
               <span className="text-surface-900 font-bold mt-1 block">
-                {subData.started_at
-                  ? new Date(subData.started_at).toLocaleDateString('en-IN', {
+                {subData.started_at || subData.purchase_date || subData.purchaseDate
+                  ? new Date(subData.started_at || subData.purchase_date || subData.purchaseDate).toLocaleDateString('en-IN', {
                       day: 'numeric',
                       month: 'long',
                       year: 'numeric',
@@ -151,7 +249,7 @@ export function UserSubscription() {
                       month: 'long',
                       year: 'numeric',
                     })
-                  : 'Automatic Monthly'}
+                  : 'Automatic Monthly Renewal'}
               </span>
             </div>
 
@@ -166,7 +264,7 @@ export function UserSubscription() {
           </div>
 
           {/* Included Features */}
-          <div className="py-6 border-b border-surface-100">
+          <div className="py-4 border-t border-surface-100">
             <h4 className="text-xs font-bold text-surface-800 uppercase tracking-wider mb-4">
               Plan Features Included:
             </h4>
@@ -186,16 +284,16 @@ export function UserSubscription() {
           </div>
 
           {/* Action Buttons */}
-          <div className="pt-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="pt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-100">
             <div className="flex items-center gap-3">
               <Link to="/app/pricing">
                 <Button size="sm" variant="primary" iconRight={ArrowRight}>
-                  Upgrade Plan
+                  Upgrade / Change Plan
                 </Button>
               </Link>
-              <Link to="/app/pricing">
+              <Link to="/app/start-collection">
                 <Button size="sm" variant="outline">
-                  Downgrade Plan
+                  Extract Leads
                 </Button>
               </Link>
             </div>
@@ -219,7 +317,7 @@ export function UserSubscription() {
               No Active Paid Subscription
             </h3>
             <p className="mt-2 text-xs text-surface-600 leading-relaxed">
-              You are currently on the Free plan. To unlock high extraction volumes, team members, custom preset columns, and multi-source connectors, upgrade to one of our three premium subscription plans.
+              You are currently on the Free plan. To unlock high extraction volumes (Starter: 30k leads, Growth: 60k leads, Business: 100k leads with 10k bonus), upgrade to one of our three premium subscription plans.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-4">
@@ -255,4 +353,3 @@ export function UserSubscription() {
 }
 
 export default UserSubscription;
-

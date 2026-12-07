@@ -13,7 +13,7 @@ in Cloud Firestore, case-insensitive deduplication, and source search checks.
 import re
 import uuid
 from datetime import datetime, timezone
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_auth
 from ..config.firebase import get_firestore_db
 
@@ -189,7 +189,7 @@ def create_category():
         "name": clean_name,
         "is_custom": True,
         "created_at": now_iso,
-        "created_by": getattr(request, 'current_user', {}).get('uid', 'admin'),
+        "created_by": getattr(g, 'current_user', {}).get('uid', 'admin'),
     }
 
     try:

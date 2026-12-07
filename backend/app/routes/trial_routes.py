@@ -7,7 +7,7 @@ Location: backend/app/routes/trial_routes.py
 ==============================================================================
 """
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_user_auth
 from ..services.trial_service import TrialService
 
@@ -17,7 +17,7 @@ trial_bp = Blueprint('trial', __name__, url_prefix='/api/trial')
 @require_user_auth
 def get_trial_status():
     """Returns trial status and remaining quota for authenticated user."""
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     if not user_id:
         return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401
@@ -51,7 +51,7 @@ def get_trial_status():
 @require_user_auth
 def start_free_trial():
     """Activates the Free Trial of 30 unique records for the authenticated user."""
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     user_email = user.get('email')
 

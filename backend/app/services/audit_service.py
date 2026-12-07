@@ -36,6 +36,9 @@ class AuditService:
             "action": action,
             "resource_type": resource_type,
             "resource_id": resource_id,
+            "subscription_id": (details or {}).get('subscription_id') or resource_id,
+            "adjustment_delta": (details or {}).get('adjustment_delta'),
+            "reason": (details or {}).get('reason'),
             "details": details or {},
             "ip_address": ip_address,
             "timestamp": now_iso

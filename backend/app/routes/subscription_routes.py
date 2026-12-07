@@ -7,7 +7,7 @@ Location: backend/app/routes/subscription_routes.py
 ==============================================================================
 """
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_user_auth
 from ..services.subscription_service import SubscriptionService
 from ..services.plan_service import PlanService
@@ -18,7 +18,7 @@ sub_bp = Blueprint('subscriptions', __name__, url_prefix='/api/subscriptions')
 @sub_bp.route('/current', methods=['GET'])
 @require_user_auth
 def get_current_subscription():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     if not user_id:
         return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401
@@ -45,7 +45,7 @@ def get_current_subscription():
 @sub_bp.route('/history', methods=['GET'])
 @require_user_auth
 def get_subscription_history():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     if not user_id:
         return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401
@@ -63,7 +63,7 @@ def checkout_subscription():
     Initiates subscription checkout by creating a Razorpay payment order for the chosen plan and billing cycle.
     Validates plan and billing cycle on backend. Never trusts frontend-supplied price!
     """
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = str(user.get('uid') or '')
     user_email = str(user.get('email') or '')
 
@@ -119,7 +119,7 @@ def checkout_subscription():
 @sub_bp.route('/cancel', methods=['POST'])
 @require_user_auth
 def cancel_subscription():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     if not user_id:
         return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401
@@ -138,3 +138,17 @@ def cancel_subscription():
             "success": False,
             "error": {"code": "NOT_FOUND", "message": "Active subscription not found to cancel"}
         }), 404
+
+@sub_bp.route('/allowance', methods=['GET'])
+@require_user_auth
+def get_subscription_allowance():
+    user = getattr(g, 'current_user', {})
+    user_id = user.get('uid')
+    if not user_id:
+        return jsonify({"success": False, "error": {"code": "AUTH_REQUIRED", "message": "User not authenticated"}}), 401
+
+    allowance = SubscriptionService.check_user_allowance(user_id)
+    return jsonify({
+        "success": True,
+        "data": allowance
+    })

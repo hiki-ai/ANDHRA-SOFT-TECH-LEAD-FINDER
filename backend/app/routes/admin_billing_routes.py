@@ -7,7 +7,7 @@ Location: backend/app/routes/admin_billing_routes.py
 ==============================================================================
 """
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_auth
 from ..services.plan_service import PlanService
 from ..services.trial_service import TrialService
@@ -30,7 +30,7 @@ def get_admin_plans():
 @admin_billing_bp.route('/plans', methods=['POST'])
 @require_auth
 def create_admin_plan():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     payload = request.get_json() or {}
     try:
         saved = PlanService.save_plan(payload, check_duplicate=True)
@@ -59,7 +59,7 @@ def create_admin_plan():
 @admin_billing_bp.route('/plans/<plan_id>', methods=['PUT'])
 @require_auth
 def update_admin_plan(plan_id):
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     payload = request.get_json() or {}
     payload['plan_id'] = plan_id
     try:
@@ -81,7 +81,7 @@ def update_admin_plan(plan_id):
 @admin_billing_bp.route('/plans/<plan_id>', methods=['DELETE'])
 @require_auth
 def archive_admin_plan(plan_id):
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     success = PlanService.archive_plan(plan_id)
     if success:
         AuditService.log_action(
@@ -114,7 +114,7 @@ def get_trial_settings():
 @admin_billing_bp.route('/trial-settings', methods=['PUT'])
 @require_auth
 def update_trial_settings():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     payload = request.get_json() or {}
     updated = TrialService.update_trial_settings(payload)
     AuditService.log_action(
@@ -139,6 +139,77 @@ def get_admin_subscriptions():
     status_filter = request.args.get('status')
     subs = SubscriptionService.get_all_subscriptions(status_filter=status_filter)
     return jsonify({"success": True, "data": subs})
+
+@admin_billing_bp.route('/subscriptions/<subscription_id>/adjust-quota', methods=['POST'])
+@require_auth
+def admin_adjust_subscription_quota(subscription_id):
+    """
+    Manually adjust customer subscription lead quota (positive or negative).
+    Mandates a non-empty reason and logs to immutable admin_audit_logs.
+    """
+    user = getattr(g, 'current_user', {})
+    admin_uid = user.get('uid', 'admin')
+    admin_email = user.get('email', 'admin@andhrasofttech.com')
+    payload = request.get_json() or {}
+
+    adjustment_delta = payload.get('adjustment_delta')
+    reason = (payload.get('reason') or '').strip()
+
+    if adjustment_delta is None:
+        return jsonify({
+            "success": False,
+            "error": {"code": "VALIDATION_ERROR", "message": "Field 'adjustment_delta' is required."}
+        }), 400
+
+    try:
+        adjustment_delta = int(adjustment_delta)
+    except (ValueError, TypeError):
+        return jsonify({
+            "success": False,
+            "error": {"code": "VALIDATION_ERROR", "message": "'adjustment_delta' must be an integer."}
+        }), 400
+
+    if not reason:
+        return jsonify({
+            "success": False,
+            "error": {"code": "VALIDATION_ERROR", "message": "A non-empty 'reason' is mandatory for audit logging."}
+        }), 400
+
+    try:
+        updated = SubscriptionService.admin_adjust_lead_quota(
+            subscription_id=subscription_id,
+            admin_uid=admin_uid,
+            adjustment_delta=adjustment_delta,
+            reason=reason
+        )
+        if not updated:
+            return jsonify({
+                "success": False,
+                "error": {"code": "NOT_FOUND", "message": f"Subscription '{subscription_id}' not found."}
+            }), 404
+
+        AuditService.log_action(
+            admin_uid=admin_uid,
+            admin_email=admin_email,
+            action="ADJUST_SUBSCRIPTION_QUOTA",
+            resource_type="subscription",
+            resource_id=subscription_id,
+            details={
+                "adjustment_delta": adjustment_delta,
+                "reason": reason,
+                "new_total": updated.get('total_lead_limit'),
+                "new_remaining": updated.get('remaining_leads')
+            }
+        )
+
+        return jsonify({
+            "success": True,
+            "message": f"Successfully adjusted quota by {adjustment_delta:+d} leads.",
+            "data": updated
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": {"code": "SERVER_ERROR", "message": str(e)}}), 500
+
 
 # -----------------------------------------------------------------------------
 # 4. Payment Management

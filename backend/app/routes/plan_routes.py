@@ -43,6 +43,11 @@ def get_public_plans():
                 y_paise = 0
 
         name = p.get('name') or p.get('display_name') or p.get('plan_id', '')
+        total_leads = int(p.get('total_leads') or p.get('limits', {}).get('extraction_limit', 30000))
+        regular_leads = int(p.get('regular_leads') or p.get('limits', {}).get('regular_lead_limit', total_leads))
+        bonus_leads = int(p.get('bonus_leads') or p.get('limits', {}).get('bonus_lead_limit', 0))
+        bonus_highlight = str(p.get('bonus_offer_highlight') or '')
+
         formatted.append({
             "plan_id": p.get('plan_id') or p.get('id'),
             "id": p.get('plan_id') or p.get('id'),
@@ -54,6 +59,10 @@ def get_public_plans():
             "yearly_price_paise": y_paise,
             "yearly_price_inr": round(y_paise / 100, 2),
             "discount_label": p.get('discount_label', 'Save 17%'),
+            "total_leads": total_leads,
+            "regular_leads": regular_leads,
+            "bonus_leads": bonus_leads,
+            "bonus_offer_highlight": bonus_highlight,
             "features": p.get('features', []),
             "limits": p.get('limits', {}),
             "is_active": p.get('is_active', True),

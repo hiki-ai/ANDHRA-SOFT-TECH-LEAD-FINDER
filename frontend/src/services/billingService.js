@@ -48,6 +48,16 @@ export const billingService = {
     return extractData(res, {});
   },
 
+  async getUserAllowance() {
+    const res = await apiClient.get('/user/allowance');
+    return extractData(res, {});
+  },
+
+  async getUserExtractionHistory(limit = 50) {
+    const res = await apiClient.get(`/user/extraction-history?limit=${limit}`);
+    return extractData(res, []);
+  },
+
   // Free Trial Endpoints
   async getTrialStatus() {
     const res = await apiClient.get('/trial/status');
@@ -173,6 +183,14 @@ export const billingService = {
     const params = statusFilter ? { status: statusFilter } : {};
     const res = await apiClient.get('/admin/subscriptions', { params });
     return extractData(res, []);
+  },
+
+  async adminAdjustSubscriptionQuota(subscriptionId, { adjustment_delta, reason }) {
+    const res = await apiClient.post(`/admin/subscriptions/${subscriptionId}/adjust-quota`, {
+      adjustment_delta,
+      reason,
+    });
+    return extractData(res, {});
   },
 
   async getAdminPayments() {

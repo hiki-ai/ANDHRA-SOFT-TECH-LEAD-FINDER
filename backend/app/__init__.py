@@ -112,7 +112,8 @@ def create_app(config_name=None):
     app.register_blueprint(user_bp, name='user_v1_alias', url_prefix='/api/v1/user')
     app.register_blueprint(admin_billing_bp, name='admin_billing_v1_alias', url_prefix='/api/v1/admin')
 
-    # Register un-prefixed aliases for maximum resilience
+    # Register un-prefixed & standard /api aliases for maximum resilience
+    app.register_blueprint(collection_bp, name='collections_api_alias', url_prefix='/api/collections')
     app.register_blueprint(standard_checkout_bp, name='standard_checkout_root_alias', url_prefix='')
     app.register_blueprint(auth_bp, name='auth_alias', url_prefix='/auth')
     app.register_blueprint(vendor_bp, name='vendors_alias', url_prefix='/vendors')

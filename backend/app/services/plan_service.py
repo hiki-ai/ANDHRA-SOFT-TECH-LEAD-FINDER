@@ -22,6 +22,7 @@ class PlanService:
             return
         plans_col = db.collection('plans')
         try:
+            # 1. Seed canonical 3 plans (Starter, Growth, Business) if not present
             for p in INITIAL_PLANS:
                 p_id = p['plan_id']
                 doc = plans_col.document(p_id).get()
@@ -29,6 +30,25 @@ class PlanService:
                     data = dict(p)
                     data['updated_at'] = datetime.now(timezone.utc).isoformat()
                     plans_col.document(p_id).set(data)
+                else:
+                    existing_data = doc.to_dict() or {}
+                    if 'total_leads' not in existing_data or not existing_data.get('total_leads'):
+                        plans_col.document(p_id).update({
+                            "total_leads": p.get('total_leads', 30000),
+                            "regular_leads": p.get('regular_leads', 30000),
+                            "bonus_leads": p.get('bonus_leads', 0),
+                            "bonus_offer_highlight": p.get('bonus_offer_highlight', '')
+                        })
+
+            # 2. Deactivate any obsolete/legacy placeholder plans (e.g. old basic/pro)
+            for legacy_id in ('basic', 'pro'):
+                doc = plans_col.document(legacy_id).get()
+                if doc and getattr(doc, 'exists', False) and doc.to_dict():
+                    if doc.to_dict().get('is_active', True):
+                        plans_col.document(legacy_id).update({
+                            "is_active": False,
+                            "updated_at": datetime.now(timezone.utc).isoformat()
+                        })
         except Exception as e:
             print(f"[PlanService] Initialize plans notice: {e}")
 
@@ -126,8 +146,12 @@ class PlanService:
         except Exception as e:
             print(f"[PlanService] Get plan error: {e}")
 
-        # Check fallback
+        # Check fallback with legacy aliases
         matched = next((p for p in INITIAL_PLANS if p['plan_id'] == plan_id), None)
+        if not matched:
+            alias_map = {'basic': 'starter', 'pro': 'growth'}
+            if plan_id in alias_map:
+                matched = next((p for p in INITIAL_PLANS if p['plan_id'] == alias_map[plan_id]), None)
         return dict(matched) if matched else None
 
     @staticmethod
@@ -165,24 +189,48 @@ class PlanService:
             except (ValueError, TypeError):
                 yearly_price_paise = 0
 
-        name = str(plan_data.get('name') or plan_data.get('display_name') or plan_id.capitalize()).strip()
+        existing_doc = db.collection('plans').document(plan_id).get()
+        existing = existing_doc.to_dict() if existing_doc and getattr(existing_doc, 'exists', False) else {}
+
+        name = str(plan_data.get('name') or plan_data.get('display_name') or existing.get('name') or plan_id.capitalize()).strip()
+
+        def _safe_int(val: Any, default: int = 0) -> int:
+            if val is None:
+                return default
+            try:
+                return int(val)
+            except (ValueError, TypeError):
+                return default
+
+        limits = dict(plan_data.get('limits') or existing.get('limits') or {})
+        total_leads = _safe_int(plan_data.get('total_leads') or limits.get('extraction_limit') or existing.get('total_leads'), 30000)
+        limits['extraction_limit'] = total_leads
+
+        regular_leads = _safe_int(plan_data.get('regular_leads') or existing.get('regular_leads'), total_leads)
+        bonus_val = plan_data.get('bonus_leads') if plan_data.get('bonus_leads') is not None else existing.get('bonus_leads')
+        bonus_leads = _safe_int(bonus_val, 0)
+        bonus_offer_highlight = str(plan_data.get('bonus_offer_highlight') or existing.get('bonus_offer_highlight', '')).strip()
 
         doc_data = {
             "plan_id": plan_id,
             "name": name,
             "display_name": name,
-            "description": str(plan_data.get('description') or '').strip(),
+            "description": str(plan_data.get('description') or existing.get('description') or '').strip(),
             "monthly_price_paise": monthly_price_paise,
             "monthly_price_inr": round(monthly_price_paise / 100, 2),
             "yearly_price_paise": yearly_price_paise,
             "yearly_price_inr": round(yearly_price_paise / 100, 2),
-            "discount_label": str(plan_data.get('discount_label') or 'Save 17%').strip(),
-            "features": list(plan_data.get('features') or []),
-            "limits": dict(plan_data.get('limits') or {}),
-            "is_active": bool(plan_data.get('is_active', True)),
-            "is_popular": bool(plan_data.get('is_popular', False)),
-            "display_order": int(plan_data.get('display_order', 1)),
-            "cta_text": str(plan_data.get('cta_text') or 'Choose Plan').strip(),
+            "discount_label": str(plan_data.get('discount_label') or existing.get('discount_label') or 'Save 17%').strip(),
+            "features": list(plan_data.get('features') or existing.get('features') or []),
+            "limits": limits,
+            "total_leads": total_leads,
+            "regular_leads": regular_leads,
+            "bonus_leads": bonus_leads,
+            "bonus_offer_highlight": bonus_offer_highlight,
+            "is_active": bool(plan_data.get('is_active', existing.get('is_active', True))),
+            "is_popular": bool(plan_data.get('is_popular', existing.get('is_popular', False))),
+            "display_order": int(plan_data.get('display_order', existing.get('display_order', 1))),
+            "cta_text": str(plan_data.get('cta_text') or existing.get('cta_text') or 'Choose Plan').strip(),
             "updated_at": datetime.now(timezone.utc).isoformat()
         }
 

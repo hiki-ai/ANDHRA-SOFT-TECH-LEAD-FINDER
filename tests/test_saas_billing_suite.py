@@ -64,17 +64,14 @@ class TestSaaSBillingSuite(unittest.TestCase):
         self.assertEqual(len(plans), 3, "Expected exactly 3 public pricing tiers")
 
         plan_ids = [p['plan_id'] for p in plans]
-        self.assertIn('basic', plan_ids)
-        self.assertIn('pro', plan_ids)
+        self.assertIn('starter', plan_ids)
+        self.assertIn('growth', plan_ids)
         self.assertIn('business', plan_ids)
 
-        basic_plan = next(p for p in plans if p['plan_id'] == 'basic')
-        self.assertEqual(basic_plan['monthly_price_paise'], 49900)
-        self.assertEqual(basic_plan['monthly_price_inr'], 499.0)
-        self.assertEqual(basic_plan['yearly_price_paise'], 499000)
-        self.assertEqual(basic_plan['yearly_price_inr'], 4990.0)
-        self.assertEqual(basic_plan['discount_label'], 'Save 17%')
-        self.assertTrue(len(basic_plan['features']) > 0)
+        starter_plan = next(p for p in plans if p['plan_id'] == 'starter')
+        self.assertEqual(starter_plan['monthly_price_paise'], 200000)
+        self.assertEqual(starter_plan['monthly_price_inr'], 2000.0)
+        self.assertTrue(len(starter_plan['features']) > 0)
 
         # Test GET /api/public/settings
         res_settings = self.client.get('/api/public/settings')
@@ -147,18 +144,18 @@ class TestSaaSBillingSuite(unittest.TestCase):
     # PART 5 & 6: Razorpay Checkout, Verification & Subscriptions
     # -------------------------------------------------------------------------
     def test_03_razorpay_checkout_signature_and_subscription(self):
-        # 1. Create order for Pro Plan (Monthly)
+        # 1. Create order for Growth Plan (Monthly)
         r_order = self.client.post(
             '/api/subscriptions/checkout',
             headers=self.user_headers,
-            data=json.dumps({"plan_id": "pro", "billing_cycle": "monthly"})
+            data=json.dumps({"plan_id": "growth", "billing_cycle": "monthly"})
         )
         self.assertEqual(r_order.status_code, 201)
         order_data = r_order.get_json().get('data', {})
         order_id = order_data.get('order_id')
         self.assertTrue(order_id.startswith('order_'))
-        self.assertEqual(order_data.get('amount_paise'), 99900)
-        self.assertEqual(order_data.get('amount_inr'), 999.0)
+        self.assertEqual(order_data.get('amount_paise'), 400000)
+        self.assertEqual(order_data.get('amount_inr'), 4000.0)
 
         # 2. Invalid signature must be rejected with 400
         r_invalid_sig = self.client.post(
@@ -193,7 +190,7 @@ class TestSaaSBillingSuite(unittest.TestCase):
         self.assertEqual(r_current_sub.status_code, 200)
         sub_info = r_current_sub.get_json().get('data', {})
         self.assertTrue(sub_info.get('has_active_subscription'))
-        self.assertEqual(sub_info.get('plan_id'), 'pro')
+        self.assertEqual(sub_info.get('plan_id'), 'growth')
         self.assertEqual(sub_info.get('status'), 'active')
 
         # 5. Payment history
@@ -253,19 +250,19 @@ class TestSaaSBillingSuite(unittest.TestCase):
     # PART 9: Admin Modifications & Billing Analytics
     # -------------------------------------------------------------------------
     def test_05_admin_plan_modification_and_analytics(self):
-        # 1. Admin edits Basic plan price to ₹599 (59900 paise)
+        # 1. Admin edits Starter plan price
         r_edit_plan = self.client.put(
-            '/api/admin/plans/basic',
+            '/api/admin/plans/starter',
             headers=self.admin_headers,
             data=json.dumps({
-                "plan_id": "basic",
-                "name": "Basic Tier Updated",
+                "plan_id": "starter",
+                "name": "Starter Tier Updated",
                 "description": "Updated starter lead extraction",
-                "monthly_price_paise": 59900,
-                "yearly_price_paise": 599000,
-                "discount_label": "Save 20%",
-                "features": ["Updated 6k leads"],
-                "limits": {"extraction_limit": 6000},
+                "monthly_price_paise": 250000,
+                "yearly_price_paise": 2500000,
+                "discount_label": "Save 17%",
+                "features": ["30,000 verified leads"],
+                "limits": {"extraction_limit": 30000},
                 "is_active": True,
                 "display_order": 1,
                 "cta_text": "Select Updated"
@@ -277,10 +274,10 @@ class TestSaaSBillingSuite(unittest.TestCase):
         r_public_plans = self.client.get('/api/plans')
         self.assertEqual(r_public_plans.status_code, 200)
         plans = r_public_plans.get_json().get('data', [])
-        updated_basic = next(p for p in plans if p['plan_id'] == 'basic')
-        self.assertEqual(updated_basic['name'], "Basic Tier Updated")
-        self.assertEqual(updated_basic['monthly_price_paise'], 59900)
-        self.assertEqual(updated_basic['monthly_price_inr'], 599.0)
+        updated_starter = next(p for p in plans if p['plan_id'] == 'starter')
+        self.assertEqual(updated_starter['name'], "Starter Tier Updated")
+        self.assertEqual(updated_starter['monthly_price_paise'], 250000)
+        self.assertEqual(updated_starter['monthly_price_inr'], 2500.0)
 
         # 3. Admin updates Free Trial settings
         r_update_trial = self.client.put(

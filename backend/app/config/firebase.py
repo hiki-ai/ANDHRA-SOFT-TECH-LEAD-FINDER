@@ -13,11 +13,12 @@ Zero hardcoded demo data. Empty state by default.
 
 import os
 import json
+from typing import Any, Optional
 from .settings import Settings
 
-_firestore_client = None
-_firebase_initialized = False
-_is_live_firestore = False
+_firestore_client: Optional[Any] = None
+_firebase_initialized: bool = False
+_is_live_firestore: bool = False
 
 class InMemoryBatch:
     def __init__(self):
@@ -202,7 +203,7 @@ def parse_service_account_json(raw_json: str):
 
     return None
 
-def init_firebase_admin(force_reinit: bool = False):
+def init_firebase_admin(force_reinit: bool = False) -> Any:
     global _firebase_initialized, _firestore_client, _is_live_firestore
     if _firebase_initialized and not force_reinit and _is_live_firestore:
         return _firestore_client
@@ -288,13 +289,13 @@ def init_firebase_admin(force_reinit: bool = False):
     print("[Firebase Admin] Notice: Using in-memory fallback Firestore client (credentials not configured).")
     return _firestore_client
 
-def get_firestore_db():
+def get_firestore_db() -> Any:
     global _firestore_client
     if _firestore_client is None:
-        init_firebase_admin()
+        _firestore_client = init_firebase_admin()
     return _firestore_client
 
-def is_live_firestore():
+def is_live_firestore() -> bool:
     global _is_live_firestore
     if _firestore_client is None or not _is_live_firestore:
         init_firebase_admin()

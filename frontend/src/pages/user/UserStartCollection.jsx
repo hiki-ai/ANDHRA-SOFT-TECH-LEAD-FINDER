@@ -1,6 +1,7 @@
 /**
  * Customer User Start Collection Page
  * Location: frontend/src/pages/user/UserStartCollection.jsx
+ * Enforces subscription-based lead extraction limits with live balance display.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -15,6 +16,10 @@ import {
   Sparkles,
   CheckCircle2,
   Database,
+  ShieldCheck,
+  TrendingUp,
+  Info,
+  Gift,
 } from 'lucide-react';
 import { collectionService } from '@/services/collectionService';
 import { billingService } from '@/services/billingService';
@@ -26,7 +31,7 @@ import { useToast } from '@/context/ToastContext';
 export function UserStartCollection() {
   const [category, setCategory] = useState('');
   const [location, setLocation] = useState('');
-  const [targetCount, setTargetCount] = useState(30);
+  const [targetCount, setTargetCount] = useState(100);
   const [source, setSource] = useState('google_places');
   const [presetId, setPresetId] = useState('preset_furniture_leads');
 
@@ -45,11 +50,14 @@ export function UserStartCollection() {
         const data = await billingService.getUserDashboard();
         if (isMounted) {
           setDashboardData(data);
-          // Default target count to remaining trial if on trial
-          if (data.trial_remaining && !data.has_active_subscription) {
-            setTargetCount(Math.min(30, data.trial_remaining));
-          } else if (data.has_active_subscription) {
-            setTargetCount(100);
+          const remaining = data.remaining_leads !== undefined
+            ? data.remaining_leads
+            : (data.trial_remaining !== undefined ? data.trial_remaining : 30);
+
+          if (remaining > 0) {
+            setTargetCount(Math.min(100, remaining));
+          } else {
+            setTargetCount(0);
           }
         }
       } catch (err) {
@@ -62,12 +70,43 @@ export function UserStartCollection() {
     return () => { isMounted = false; };
   }, []);
 
+  const d = dashboardData || {};
+  const currentPlan = d.current_plan || (d.has_active_subscription ? 'Premium Plan' : 'Free Trial');
+  const totalLimit = Number(d.total_lead_limit || (d.has_trial ? d.trial_limit : 30));
+  const regularLimit = Number(d.regular_lead_limit || totalLimit);
+  const bonusLimit = Number(d.bonus_lead_limit || 0);
+  const usedLeads = Number(d.used_leads !== undefined ? d.used_leads : (d.trial_used || 0));
+  const remainingLeads = Number(
+    d.remaining_leads !== undefined
+      ? d.remaining_leads
+      : (d.trial_remaining !== undefined ? d.trial_remaining : Math.max(0, totalLimit - usedLeads))
+  );
+
+  const isExhausted = remainingLeads <= 0;
+  const numericCount = parseInt(targetCount, 10) || 0;
+  const isExceeding = numericCount > remainingLeads && remainingLeads > 0;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
+    if (isExhausted) {
+      setError('You have used all the leads included in your current plan. Please upgrade or purchase another plan to continue.');
+      return;
+    }
+
     if (!category.trim() || !location.trim()) {
       setError('Please provide both an industry category and location.');
+      return;
+    }
+
+    if (numericCount <= 0) {
+      setError('Please specify a positive number of leads to extract.');
+      return;
+    }
+
+    if (numericCount > remainingLeads) {
+      setError(`You have only ${remainingLeads.toLocaleString()} leads remaining in your current plan. Your extraction request exceeds your available limit.`);
       return;
     }
 
@@ -76,12 +115,16 @@ export function UserStartCollection() {
       const res = await collectionService.createCollection({
         category: category.trim(),
         location: location.trim(),
-        target_count: parseInt(targetCount, 10) || 30,
+        target_count: numericCount,
         source,
         preset_id: presetId,
       });
 
-      toast.success('Collection job dispatched successfully!');
+      if (res.data?.adjustment_notice) {
+        toast.info(res.data.adjustment_notice);
+      } else {
+        toast.success('Collection job dispatched successfully!');
+      }
       navigate('/app/collections');
     } catch (err) {
       const msg = err.response?.data?.error?.message || err.message || 'Failed to start collection.';
@@ -95,50 +138,179 @@ export function UserStartCollection() {
   if (loading) {
     return (
       <div className="py-20 flex justify-center">
-        <Loader size="lg" text="Verifying extraction allowance..." />
+        <Loader size="lg" text="Verifying extraction allowance and active quota..." />
       </div>
     );
   }
 
-  const d = dashboardData || {};
-  const isTrialExhausted = !d.has_active_subscription && d.trial_remaining <= 0;
+  const usagePercent = totalLimit > 0 ? Math.min(100, Math.round((usedLeads / totalLimit) * 100)) : 0;
 
   return (
     <div className="space-y-8 max-w-3xl animate-in fade-in duration-200">
+      {/* Header */}
       <div className="pb-6 border-b border-surface-200">
         <h1 className="text-2xl font-black text-surface-900 tracking-tight">
           Launch Lead Extraction
         </h1>
         <p className="text-xs text-surface-500 mt-1">
-          Initiate asynchronous collection jobs across verified business directories with automatic deduplication.
+          Initiate verified business lead extraction with real-time subscription quota protection and deduplication.
         </p>
       </div>
 
-      {isTrialExhausted ? (
-        <div className="p-8 rounded-3xl bg-amber-50 border border-amber-200 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-6 h-6" />
+      {/* Live Quota & Allowance Balance Card */}
+      <div className="bg-white rounded-3xl p-6 border border-surface-200 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-surface-100">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-surface-500">
+                Subscription Quota Status
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                isExhausted
+                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              }`}>
+                {isExhausted ? 'Quota Exhausted' : 'Active Quota'}
+              </span>
+            </div>
+            <h2 className="text-xl font-black text-surface-900 mt-1 flex items-center gap-2">
+              <span>{currentPlan}</span>
+              {bonusLimit > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-700 text-[11px] font-bold">
+                  <Gift className="w-3.5 h-3.5" />
+                  +10,000 Bonus Leads
+                </span>
+              )}
+            </h2>
           </div>
-          <h3 className="text-lg font-bold text-amber-950">
-            Free Trial Limit Reached (30/30 Records)
+
+          <Link to="/app/pricing">
+            <Button size="sm" variant={isExhausted ? 'primary' : 'outline'} iconRight={Sparkles}>
+              {isExhausted ? 'Upgrade Plan' : 'View All Plans'}
+            </Button>
+          </Link>
+        </div>
+
+        {/* 4 Metric Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center sm:text-left">
+          <div className="p-3.5 rounded-2xl bg-surface-50 border border-surface-100">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+              Total Limit
+            </span>
+            <span className="text-lg font-black text-surface-900 mt-1 block">
+              {totalLimit.toLocaleString()}
+            </span>
+            <span className="text-[10px] text-surface-500">
+              {bonusLimit > 0 ? `${regularLimit.toLocaleString()} + ${bonusLimit.toLocaleString()} bonus` : 'Allotted leads'}
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-surface-50 border border-surface-100">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+              Extracted Leads
+            </span>
+            <span className="text-lg font-black text-indigo-600 mt-1 block">
+              {usedLeads.toLocaleString()}
+            </span>
+            <span className="text-[10px] text-surface-500">
+              Unique verified
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-surface-50 border border-surface-100">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+              Remaining Leads
+            </span>
+            <span className={`text-lg font-black mt-1 block ${
+              isExhausted ? 'text-rose-600' : 'text-emerald-600'
+            }`}>
+              {remainingLeads.toLocaleString()}
+            </span>
+            <span className="text-[10px] text-surface-500">
+              Available balance
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-surface-50 border border-surface-100">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 block">
+              Max This Session
+            </span>
+            <span className="text-lg font-black text-brand-600 mt-1 block">
+              {remainingLeads.toLocaleString()}
+            </span>
+            <span className="text-[10px] text-surface-500">
+              Permitted limit
+            </span>
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div>
+          <div className="flex justify-between text-[11px] font-semibold text-surface-500 mb-1.5">
+            <span>Quota Consumed: {usagePercent}%</span>
+            <span>{remainingLeads.toLocaleString()} leads remaining</span>
+          </div>
+          <div className="w-full bg-surface-100 rounded-full h-2 overflow-hidden">
+            <div
+              className={`h-2 rounded-full transition-all duration-300 ${
+                isExhausted
+                  ? 'bg-rose-500'
+                  : usagePercent > 85
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+              }`}
+              style={{ width: `${usagePercent}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* If Quota Exhausted: Prominent Warning Banner with Direct Upgrade */}
+      {isExhausted ? (
+        <div className="p-8 rounded-3xl bg-rose-50 border border-rose-200 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-7 h-7" />
+          </div>
+          <h3 className="text-lg font-bold text-rose-950">
+            Plan Lead Limit Reached (0 Leads Remaining)
           </h3>
-          <p className="text-xs text-amber-800 max-w-md mx-auto leading-relaxed">
-            You have used all 30 unique records available in your Free Trial. To continue collecting business opportunities, please select a premium plan.
+          <p className="text-xs text-rose-800 max-w-md mx-auto leading-relaxed">
+            You have used all the leads included in your current plan. Please upgrade or purchase another plan to continue.
           </p>
-          <div className="pt-2">
+          <div className="pt-2 flex justify-center gap-3">
             <Link to="/app/pricing">
               <Button size="lg" variant="primary" iconRight={Sparkles}>
-                Upgrade to Premium
+                Upgrade or Purchase Plan
               </Button>
             </Link>
           </div>
         </div>
       ) : (
+        /* Extraction Form */
         <div className="bg-white rounded-3xl p-8 border border-surface-200 shadow-xs">
           {error && (
             <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {/* Real-time Exceeding Warning Banner */}
+          {isExceeding && (
+            <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span className="text-xs leading-relaxed">
+                  You have only <strong>{remainingLeads.toLocaleString()}</strong> leads remaining in your current plan. Your extraction request exceeds your available limit.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTargetCount(remainingLeads)}
+                className="text-xs font-bold text-amber-800 bg-amber-200/80 hover:bg-amber-200 px-3 py-1.5 rounded-lg shrink-0 transition-colors"
+              >
+                Set to Max ({remainingLeads.toLocaleString()})
+              </button>
             </div>
           )}
 
@@ -180,22 +352,29 @@ export function UserStartCollection() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-surface-700 tracking-wide uppercase">
-                  Target Unique Leads
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-surface-700 tracking-wide uppercase">
+                    Target Unique Leads
+                  </label>
+                  <span className="text-[10px] text-surface-500 font-medium">
+                    Max: {remainingLeads.toLocaleString()}
+                  </span>
+                </div>
                 <input
                   type="number"
                   min="1"
-                  max={d.has_active_subscription ? 5000 : (d.trial_remaining || 30)}
+                  max={remainingLeads}
                   value={targetCount}
                   onChange={(e) => setTargetCount(e.target.value)}
-                  className="w-full h-10 px-3.5 bg-white border border-surface-200 rounded-xl text-xs text-surface-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  className={`w-full h-10 px-3.5 bg-white border rounded-xl text-xs text-surface-900 focus:outline-none focus:ring-2 ${
+                    isExceeding
+                      ? 'border-amber-400 focus:ring-amber-400/20 focus:border-amber-500'
+                      : 'border-surface-200 focus:ring-brand-500/20 focus:border-brand-500'
+                  }`}
                   required
                 />
                 <span className="text-[10px] text-surface-400 block mt-1">
-                  {d.has_active_subscription
-                    ? 'Available monthly quota'
-                    : `Remaining Free Trial quota: ${d.trial_remaining || 30} leads`}
+                  Remaining plan balance: {remainingLeads.toLocaleString()} leads available.
                 </span>
               </div>
             </div>
@@ -208,6 +387,7 @@ export function UserStartCollection() {
                 type="submit"
                 iconRight={PlayCircle}
                 isLoading={submitting}
+                disabled={isExceeding || isExhausted || numericCount <= 0}
               >
                 Launch Lead Extraction Job
               </Button>
@@ -220,4 +400,3 @@ export function UserStartCollection() {
 }
 
 export default UserStartCollection;
-

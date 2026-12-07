@@ -128,6 +128,7 @@ class CollectionWorker:
         duplicate_count = 0
         failed_count = 0
         trial_limit_reached = False
+        plan_limit_reached = False
 
         # Determine set of selected column keys from preset snapshot
         selected_keys = set()
@@ -196,23 +197,42 @@ class CollectionWorker:
                     existing_keys.add(dedupe_key)
                     if user_id:
                         try:
+                            # 1. Check paid subscription first
                             try:
-                                from app.services.trial_service import TrialService
+                                from app.services.subscription_service import SubscriptionService
                             except ImportError:
                                 import sys, os
                                 backend_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'backend'))
                                 if backend_path not in sys.path:
                                     sys.path.insert(0, backend_path)
-                                from app.services.trial_service import TrialService
+                                from app.services.subscription_service import SubscriptionService
 
-                            trial = TrialService.get_user_trial(user_id)
-                            if trial and trial.get('trial_status') == 'active':
-                                TrialService.record_trial_unique_records(user_id, [dedupe_key])
-                                t_current = TrialService.get_user_trial(user_id)
-                                if t_current and t_current.get('trial_remaining', 0) <= 0:
-                                    trial_limit_reached = True
+                            sub = SubscriptionService.get_current_subscription(user_id)
+                            if sub and sub.get('status') == 'active':
+                                # Deduct unique valid lead from paid subscription quota
+                                SubscriptionService.record_lead_extraction_usage(
+                                    user_id=user_id,
+                                    extraction_id=job_id,
+                                    successful_unique_count=1,
+                                    requested_count=target_count,
+                                    duplicate_count=0,
+                                    failed_count=0,
+                                    status="in_progress"
+                                )
+                                current_sub = SubscriptionService.get_current_subscription(user_id)
+                                if current_sub and current_sub.get('remaining_leads', 0) <= 0:
+                                    plan_limit_reached = True
+                            else:
+                                # 2. Free trial fallback
+                                from app.services.trial_service import TrialService
+                                trial = TrialService.get_user_trial(user_id)
+                                if trial and trial.get('trial_status') == 'active':
+                                    TrialService.record_trial_unique_records(user_id, [dedupe_key])
+                                    t_current = TrialService.get_user_trial(user_id)
+                                    if t_current and t_current.get('trial_remaining', 0) <= 0:
+                                        trial_limit_reached = True
                         except Exception as t_err:
-                            print(f"[CollectionWorker] Trial accounting notice: {t_err}")
+                            print(f"[CollectionWorker] Quota accounting notice: {t_err}")
 
                 doc_id = f"ven_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
 
@@ -265,6 +285,28 @@ class CollectionWorker:
                             vendor_doc["custom_fields"][image_field] = vendor_doc[image_field]
 
                 batch.append(vendor_doc)
+
+                if plan_limit_reached:
+                    if batch:
+                        self.progress_service.commit_batch(job_id, batch)
+                        batch = []
+                    now_pause_iso = datetime.now(timezone.utc).isoformat()
+                    self.progress_service.update_job_progress(job_id, {
+                        "status": "paused",
+                        "error_message": "You have used all the leads included in your current plan. Please upgrade or purchase another plan to continue.",
+                        "found": found_count,
+                        "found_count": found_count,
+                        "valid": valid_count,
+                        "valid_count": valid_count,
+                        "duplicate": duplicate_count,
+                        "duplicate_count": duplicate_count,
+                        "failed": failed_count,
+                        "failed_count": failed_count,
+                        "progress": 100,
+                        "updated_at": now_pause_iso,
+                    })
+                    print(f"[CollectionWorker] Job {job_id} paused: Plan lead limit reached.")
+                    return
 
                 if trial_limit_reached:
                     if batch:
@@ -335,6 +377,29 @@ class CollectionWorker:
                 "updated_at": completed_iso,
             })
             print(f"[CollectionWorker] Job {job_id} completed: {found_count} found, {valid_count} valid, {duplicate_count} duplicate.")
+
+            # Record final summary in extraction_usage if subscribed
+            if user_id:
+                try:
+                    from app.services.subscription_service import SubscriptionService
+                    sub = SubscriptionService.get_current_subscription(user_id)
+                    if sub and sub.get('status') == 'active':
+                        db = self.progress_service.get_db()
+                        if db is not None:
+                            for doc in db.collection('extraction_usage').stream():
+                                d = doc.to_dict() or {}
+                                if d.get('extraction_id') == job_id and d.get('user_id') == user_id:
+                                    db.collection('extraction_usage').document(doc.id).update({
+                                        "extractionStatus": "completed",
+                                        "status": "completed",
+                                        "duplicateLeads": duplicate_count,
+                                        "duplicate_leads": duplicate_count,
+                                        "failedLeads": failed_count,
+                                        "failed_leads": failed_count,
+                                        "updated_at": completed_iso
+                                    })
+                except Exception as ex_fin_err:
+                    print(f"[CollectionWorker] Final usage record notice: {ex_fin_err}")
 
         except Exception as e:
             self._fail_job(job_id, str(e))

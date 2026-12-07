@@ -32,7 +32,29 @@ service cloud.firestore {
     // Subscriptions: Users can read only their own subscriptions; write managed server-side by backend
     match /subscriptions/{subId} {
       allow read: if isAuthenticated() && (
-        resource.data.user_id == request.auth.uid || isAdmin()
+        resource.data.user_id == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if isAdmin();
+    }
+
+    // Extraction Quota Usage: Telemetry documents tracking consumed and remaining leads
+    match /extraction_usage/{usageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.user_id == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if isAdmin();
+    }
+
+    // Extraction History: Audit trail of every deduction event
+    match /extraction_history/{historyId} {
+      allow read: if isAuthenticated() && (
+        resource.data.user_id == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
       );
       allow write: if isAdmin();
     }

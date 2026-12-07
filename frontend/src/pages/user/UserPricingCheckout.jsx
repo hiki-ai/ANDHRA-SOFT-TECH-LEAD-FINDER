@@ -11,12 +11,10 @@ import {
   Star,
   ArrowRight,
   ShieldCheck,
-  CreditCard,
+  Gift,
   Zap,
-  Building,
   CheckCircle2,
   XCircle,
-  HelpCircle,
 } from 'lucide-react';
 import { billingService } from '@/services/billingService';
 import { initiateRazorpayPayment } from '@/utils/razorpay';
@@ -33,6 +31,7 @@ export function UserPricingCheckout() {
 
   const [billingCycle, setBillingCycle] = useState(location.state?.billingCycle || 'monthly');
   const [plans, setPlans] = useState([]);
+  const [currentSub, setCurrentSub] = useState(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
   const [processingPlanId, setProcessingPlanId] = useState(null);
@@ -41,13 +40,17 @@ export function UserPricingCheckout() {
   const [paymentSuccess, setPaymentSuccess] = useState(null);
   const [paymentError, setPaymentError] = useState(null);
 
-  const fetchPlans = async () => {
+  const fetchPlansAndSub = async () => {
     setLoading(true);
     setFetchError(null);
     try {
-      const data = await billingService.getPublicPlans();
-      const activePlans = Array.isArray(data) ? data.filter((p) => p && p.is_active !== false) : [];
+      const [plansData, subData] = await Promise.all([
+        billingService.getPublicPlans(),
+        billingService.getCurrentSubscription().catch(() => null),
+      ]);
+      const activePlans = Array.isArray(plansData) ? plansData.filter((p) => p && p.is_active !== false) : [];
       setPlans(activePlans);
+      setCurrentSub(subData);
     } catch (err) {
       console.error('[UserPricing] Error fetching plans:', err);
       setFetchError(err.message || 'Unable to load plans at this time. Please try again.');
@@ -57,7 +60,7 @@ export function UserPricingCheckout() {
   };
 
   useEffect(() => {
-    fetchPlans();
+    fetchPlansAndSub();
   }, []);
 
   const handleCheckout = async (plan) => {
@@ -72,6 +75,7 @@ export function UserPricingCheckout() {
       await initiateRazorpayPayment({
         order,
         user,
+        description: `${plan.name} (${billingCycle})`,
         onSuccess: async (rzpResponse) => {
           try {
             // 3. Cryptographically verify signature on backend server-side
@@ -138,7 +142,7 @@ export function UserPricingCheckout() {
         </h2>
 
         <p className="mt-2 text-xs text-surface-600 max-w-md mx-auto leading-relaxed">
-          Your payment of ₹{paymentSuccess.amount.toLocaleString('en-IN')} has been cryptographically verified and your premium extraction limits are now unlocked.
+          Your payment of ₹{paymentSuccess.amount.toLocaleString('en-IN')} has been cryptographically verified and your lead extraction limits are now unlocked.
         </p>
 
         <div className="mt-6 p-4 rounded-2xl bg-surface-100 border border-surface-200 text-left text-xs space-y-2">
@@ -168,9 +172,9 @@ export function UserPricingCheckout() {
           <Button
             size="lg"
             variant="outline"
-            onClick={() => navigate('/app/subscription')}
+            onClick={() => navigate('/app/start-collection')}
           >
-            View Subscription Details
+            Start Extracting Leads
           </Button>
         </div>
       </div>
@@ -181,11 +185,14 @@ export function UserPricingCheckout() {
     <div className="space-y-8 animate-in fade-in duration-200">
       {/* Header */}
       <div className="text-center max-w-2xl mx-auto">
+        <span className="px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-brand-50 text-brand-700 border border-brand-200 inline-block mb-3">
+          Transparent Lead Pricing
+        </span>
         <h1 className="text-2xl sm:text-3xl font-black text-surface-900 tracking-tight">
-          Choose Your Premium Plan
+          Choose Your Lead Generation Plan
         </h1>
-        <p className="text-xs text-surface-500 mt-1">
-          Select the lead generation volume you need. Instant activation with Razorpay.
+        <p className="text-xs text-surface-500 mt-1 max-w-md mx-auto">
+          Scale your business with verified B2B vendor leads. Instant account activation with secure Razorpay Standard Checkout.
         </p>
 
         {/* Billing Cycle Toggle */}
@@ -226,7 +233,7 @@ export function UserPricingCheckout() {
       {fetchError ? (
         <div className="p-6 rounded-3xl bg-rose-50 border border-rose-200 text-center max-w-md mx-auto">
           <p className="text-xs font-semibold text-rose-700 mb-3">{fetchError}</p>
-          <Button size="sm" variant="outline" onClick={fetchPlans}>
+          <Button size="sm" variant="outline" onClick={fetchPlansAndSub}>
             Retry Loading Plans
           </Button>
         </div>
@@ -248,9 +255,7 @@ export function UserPricingCheckout() {
               ? 'max-w-md mx-auto'
               : plans.length === 2
               ? 'md:grid-cols-2 max-w-4xl mx-auto'
-              : plans.length === 4
-              ? 'md:grid-cols-2 lg:grid-cols-4 max-w-7xl'
-              : 'md:grid-cols-2 lg:grid-cols-3'
+              : 'md:grid-cols-2 lg:grid-cols-3 max-w-6xl mx-auto'
           } gap-6 items-stretch`}
         >
           {plans.map((plan) => {
@@ -258,29 +263,43 @@ export function UserPricingCheckout() {
             const priceInr = isYearly
               ? (plan.yearly_price_inr ?? Math.round((plan.yearly_price_paise || 0) / 100))
               : (plan.monthly_price_inr ?? Math.round((plan.monthly_price_paise || 0) / 100));
-            const isPopular = plan.is_popular;
+            const isPopular = plan.is_popular || plan.plan_id === 'growth';
+            const isBusiness = plan.plan_id === 'business' || plan.bonus_leads > 0;
             const planKey = plan.plan_id || plan.id;
             const isProcessing = processingPlanId === planKey;
+            const isCurrentActivePlan = currentSub?.plan_id === planKey && currentSub?.status === 'active';
+
+            const totalLeads = plan.total_leads || plan.limits?.total_lead_limit || plan.limits?.extraction_limit || 0;
+            const bonusLeads = plan.bonus_leads || plan.limits?.bonus_lead_limit || 0;
 
             return (
               <div
                 key={planKey}
                 className={`relative rounded-3xl p-7 flex flex-col justify-between transition-all bg-white border ${
-                  isPopular
+                  isCurrentActivePlan
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-md'
+                    : isPopular
                     ? 'border-brand-500 ring-2 ring-brand-500/20 shadow-lg'
                     : 'border-surface-200 shadow-xs hover:shadow-card'
                 }`}
               >
-                {isPopular && (
+                {isPopular && !isCurrentActivePlan && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-gradient-to-r from-brand-600 to-indigo-600 text-white text-[10px] font-extrabold uppercase shadow-sm flex items-center gap-1">
                     <Star className="w-2.5 h-2.5 fill-white" />
                     <span>Popular Choice</span>
                   </div>
                 )}
 
+                {isCurrentActivePlan && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase shadow-sm flex items-center gap-1">
+                    <CheckCircle2 className="w-2.5 h-2.5" />
+                    <span>Your Active Plan</span>
+                  </div>
+                )}
+
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-lg font-bold text-surface-900">
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-xl font-black text-surface-900 tracking-tight">
                       {plan.name || plan.display_name || plan.plan_id}
                     </h3>
                     {isYearly && (
@@ -290,10 +309,26 @@ export function UserPricingCheckout() {
                     )}
                   </div>
 
-                  <p className="text-xs text-surface-600 mb-5 min-h-[36px]">
+                  <p className="text-xs text-surface-600 mb-4 min-h-[32px] leading-relaxed">
                     {plan.description}
                   </p>
 
+                  {/* Business Plan Special Bonus Highlight Banner */}
+                  {isBusiness && (
+                    <div className="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 shadow-xs flex items-center gap-2.5 animate-pulse">
+                      <Gift className="w-5 h-5 text-amber-600 shrink-0" />
+                      <div>
+                        <span className="text-[11px] font-black uppercase tracking-wider block text-amber-800">
+                          90,000 LEADS + 10,000 FREE BONUS LEADS
+                        </span>
+                        <span className="text-[10px] text-amber-700 font-medium">
+                          Total extraction limit: 100,000 leads
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Price Block */}
                   <div className="mb-5 pb-5 border-b border-surface-100">
                     <div className="flex items-baseline gap-1">
                       <span className="text-3xl font-black text-surface-900 tracking-tight">
@@ -303,11 +338,21 @@ export function UserPricingCheckout() {
                         /{isYearly ? 'year' : 'month'}
                       </span>
                     </div>
-                    <span className="text-[10px] text-surface-400 mt-1 block">
-                      {isYearly ? 'Billed annually' : 'Billed monthly, cancel anytime'}
-                    </span>
+
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black">
+                        <Zap className="w-3.5 h-3.5 text-indigo-600" />
+                        {totalLeads.toLocaleString('en-IN')} Total Leads
+                      </span>
+                      {bonusLeads > 0 && (
+                        <span className="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                          +{bonusLeads.toLocaleString('en-IN')} Bonus
+                        </span>
+                      )}
+                    </div>
                   </div>
 
+                  {/* Features List */}
                   <div className="space-y-2.5 mb-6">
                     {(plan.features || []).map((feat, idx) => (
                       <div key={idx} className="flex items-start gap-2 text-xs text-surface-700">
@@ -322,12 +367,14 @@ export function UserPricingCheckout() {
                   <Button
                     fullWidth
                     size="md"
-                    variant={isPopular ? 'primary' : 'outline'}
+                    variant={isCurrentActivePlan ? 'outline' : isPopular ? 'primary' : 'outline'}
                     iconRight={ArrowRight}
                     isLoading={isProcessing}
                     onClick={() => handleCheckout(plan)}
                   >
-                    {plan.cta_text || 'Pay with Razorpay'}
+                    {isCurrentActivePlan
+                      ? 'Renew Plan'
+                      : plan.cta_text || 'Pay with Razorpay'}
                   </Button>
                 </div>
               </div>
@@ -336,14 +383,14 @@ export function UserPricingCheckout() {
         </div>
       )}
 
-      {/* Payment Security & EMI Information Note */}
+      {/* Payment Security Guarantee */}
       <div className="p-6 rounded-2xl bg-white border border-surface-200 shadow-xs max-w-4xl mx-auto">
         <div className="flex items-center gap-2 text-xs font-bold text-surface-800 uppercase tracking-wider mb-2">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Payment Gateway & EMI Transparency Guarantee</span>
+          <span>Verified Payment Security & Quota Assurance</span>
         </div>
         <p className="text-xs text-surface-600 leading-relaxed">
-          Payments are secured by Razorpay with end-to-end 256-bit encryption. Supported methods include instant UPI (Google Pay, PhonePe, Paytm), Visa, MasterCard, RuPay cards, and 50+ Net Banking options. Card and Debit Card EMI tenures and interest rates are subject to issuer bank approval and displayed strictly based on live eligibility returned by Razorpay.
+          Payments are secured by Razorpay with end-to-end cryptographic verification. Supported methods include instant UPI (Google Pay, PhonePe, Paytm, BHIM), Debit/Credit Cards (Visa, MasterCard, RuPay), and 50+ Net Banking banks. Your purchased lead allowance is activated automatically on server-side verification and enforced strictly on unique records.
         </p>
       </div>
     </div>
@@ -351,4 +398,3 @@ export function UserPricingCheckout() {
 }
 
 export default UserPricingCheckout;
-

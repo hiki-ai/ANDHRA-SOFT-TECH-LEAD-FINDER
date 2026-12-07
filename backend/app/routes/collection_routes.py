@@ -1,6 +1,6 @@
 import time
 from datetime import datetime, timezone
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 from ..middleware.firebase_auth import require_auth, require_user_auth
 from ..config.firebase import get_firestore_db
 from ..config.settings import Settings
@@ -10,7 +10,7 @@ collection_bp = Blueprint('collections', __name__, url_prefix='/api/v1/collectio
 @collection_bp.route('', methods=['GET'])
 @require_user_auth
 def list_collections():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     is_admin = user.get('role') == 'admin'
 
@@ -48,7 +48,7 @@ def list_collections():
 @collection_bp.route('/<collection_id>', methods=['GET'])
 @require_user_auth
 def get_collection(collection_id):
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     is_admin = user.get('role') == 'admin'
 
@@ -77,7 +77,7 @@ def get_collection(collection_id):
 @collection_bp.route('', methods=['POST'])
 @require_user_auth
 def create_collection():
-    user = getattr(request, 'current_user', {})
+    user = getattr(g, 'current_user', {})
     user_id = user.get('uid')
     is_admin = user.get('role') == 'admin'
 
@@ -91,44 +91,59 @@ def create_collection():
     if not category or not location:
         return jsonify({"success": False, "error": {"code": "VALIDATION_ERROR", "message": "Category and location are required"}}), 400
 
-    # Enforce trial & plan limits for regular customers
+    # Enforce strict subscription & trial extraction limits for customers on backend
+    adjustment_notice = None
     if not is_admin and user_id:
-        from ..services.trial_service import TrialService
-        can_proceed, remaining, reason = TrialService.check_extraction_allowance(user_id)
-        if not can_proceed:
-            if reason == "trial_limit_reached":
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "TRIAL_LIMIT_REACHED",
-                        "message": "Free Trial limit of 30 unique records reached. Please upgrade to a premium subscription to extract more leads."
-                    }
-                }), 403
-            elif reason == "trial_expired":
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "TRIAL_EXPIRED",
-                        "message": "Your Free Trial period has expired. Please upgrade to a premium plan to continue extraction."
-                    }
-                }), 403
-            elif reason == "no_trial_or_subscription":
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "SUBSCRIPTION_REQUIRED",
-                        "message": "An active subscription or free trial is required to start lead extraction."
-                    }
-                }), 403
-            elif reason == "subscription_limit_reached":
+        from ..services.subscription_service import SubscriptionService
+        allowance = SubscriptionService.check_user_allowance(user_id, requested_count=target_count)
+
+        if allowance.get('has_active_subscription'):
+            rem_leads = allowance.get('remaining_leads', 0)
+            if not allowance.get('can_extract') or rem_leads <= 0:
                 return jsonify({
                     "success": False,
                     "error": {
                         "code": "PLAN_LIMIT_REACHED",
-                        "message": "Your monthly plan extraction limit has been reached. Please upgrade your plan."
+                        "message": "You have used all the leads included in your current plan. Please upgrade or purchase another plan to continue."
                     }
                 }), 403
-        target_count = min(target_count, remaining)
+
+            if target_count > rem_leads:
+                adjustment_notice = f"You have only {rem_leads:,} leads remaining in your current plan. Your extraction request exceeds your available limit and has been adjusted to {rem_leads:,} leads."
+                target_count = rem_leads
+        else:
+            # Fall back to free trial
+            from ..services.trial_service import TrialService
+            can_proceed, remaining, reason = TrialService.check_extraction_allowance(user_id)
+            if not can_proceed:
+                if reason == "trial_limit_reached":
+                    return jsonify({
+                        "success": False,
+                        "error": {
+                            "code": "TRIAL_LIMIT_REACHED",
+                            "message": "Free Trial limit of 30 unique records reached. Please upgrade to a premium subscription to extract more leads."
+                        }
+                    }), 403
+                elif reason == "trial_expired":
+                    return jsonify({
+                        "success": False,
+                        "error": {
+                            "code": "TRIAL_EXPIRED",
+                            "message": "Your Free Trial period has expired. Please upgrade to a premium plan to continue extraction."
+                        }
+                    }), 403
+                else:
+                    return jsonify({
+                        "success": False,
+                        "error": {
+                            "code": "SUBSCRIPTION_REQUIRED",
+                            "message": "An active subscription plan or free trial is required to start lead extraction."
+                        }
+                    }), 403
+
+            if target_count > remaining:
+                adjustment_notice = f"You have only {remaining:,} records remaining in your free trial. Your extraction request has been adjusted to your available limit."
+                target_count = remaining
 
     db = get_firestore_db()
     job_id = f"col_{int(time.time() * 1000)}"
@@ -218,6 +233,7 @@ def create_collection():
             "progress": 0,
             "status": "failed",
             "error_message": connector_error,
+            "adjustment_notice": adjustment_notice,
             "started_at": now_iso,
             "completed_at": now_iso,
             "updated_at": now_iso,
@@ -252,6 +268,7 @@ def create_collection():
         "progress": 0,
         "status": "pending",
         "error_message": None,
+        "adjustment_notice": adjustment_notice,
         "started_at": now_iso,
         "completed_at": None,
         "updated_at": now_iso,

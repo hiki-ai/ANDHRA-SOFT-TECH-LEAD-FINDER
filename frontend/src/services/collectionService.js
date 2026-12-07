@@ -17,9 +17,21 @@ export const collectionService = {
     return res;
   },
 
+
   async listCollections(params = {}) {
-    return await this.getCollections(params);
+    const res = await this.getCollections(params);
+
+    if (Array.isArray(res)) {
+      return res;
+    }
+
+    if (Array.isArray(res?.data)) {
+      return res.data;
+    }
+
+    return [];
   },
+
 
   async getCollectionById(id) {
     const res = await apiClient.get(`/collections/${id}`);

@@ -11,7 +11,7 @@ Enforces admin allowlist authorization. Zero mock-to-admin fallbacks.
 """
 
 import functools
-from flask import request, jsonify
+from flask import request, jsonify, g
 from ..config.firebase import init_firebase_admin, is_live_firestore
 from ..config.settings import Settings
 
@@ -39,7 +39,7 @@ def require_auth(f):
         if Settings.TESTING:
             if token == "test_admin_token":
                 admin_emails = Settings.get_admin_emails()
-                request.current_user = {
+                g.current_user = {
                     "uid": "test_admin_uid",
                     "email": admin_emails[0] if admin_emails else "admin@andhrasofttech.com",
                     "role": "admin"
@@ -89,29 +89,30 @@ def require_auth(f):
                         db = get_firestore_db()
                         user_doc = None
 
-                        # Direct lookup by UID document key
-                        if uid:
-                            doc_candidate = db.collection('users').document(uid).get()
-                            if doc_candidate and getattr(doc_candidate, 'exists', False):
-                                user_doc = doc_candidate
+                        if db is not None:
+                            # Direct lookup by UID document key
+                            if uid:
+                                doc_candidate = db.collection('users').document(uid).get()
+                                if doc_candidate and getattr(doc_candidate, 'exists', False):
+                                    user_doc = doc_candidate
 
-                        # Direct lookup by email document key
-                        if (not user_doc) and email:
-                            doc_candidate = db.collection('users').document(email).get()
-                            if doc_candidate and getattr(doc_candidate, 'exists', False):
-                                user_doc = doc_candidate
+                            # Direct lookup by email document key
+                            if (not user_doc) and email:
+                                doc_candidate = db.collection('users').document(email).get()
+                                if doc_candidate and getattr(doc_candidate, 'exists', False):
+                                    user_doc = doc_candidate
 
-                        # Query lookup by 'uid' attribute
-                        if (not user_doc) and uid:
-                            docs = list(db.collection('users').where('uid', '==', uid).limit(1).stream())
-                            if docs:
-                                user_doc = docs[0]
+                            # Query lookup by 'uid' attribute
+                            if (not user_doc) and uid:
+                                docs = list(db.collection('users').where('uid', '==', uid).limit(1).stream())
+                                if docs:
+                                    user_doc = docs[0]
 
-                        # Query lookup by 'email' attribute
-                        if (not user_doc) and email:
-                            docs = list(db.collection('users').where('email', '==', email).limit(1).stream())
-                            if docs:
-                                user_doc = docs[0]
+                            # Query lookup by 'email' attribute
+                            if (not user_doc) and email:
+                                docs = list(db.collection('users').where('email', '==', email).limit(1).stream())
+                                if docs:
+                                    user_doc = docs[0]
 
                         if user_doc:
                             u_data = user_doc.to_dict() or {}
@@ -141,7 +142,7 @@ def require_auth(f):
                         }
                     }), 403
 
-                request.current_user = {
+                g.current_user = {
                     "uid": uid,
                     "email": email,
                     "role": "admin",
@@ -215,18 +216,19 @@ def require_auth(f):
                             try:
                                 from ..config.firebase import get_firestore_db
                                 db = get_firestore_db()
-                                u_doc = db.collection('users').document(uid).get()
-                                if u_doc and getattr(u_doc, 'exists', True):
-                                    u_data = u_doc.to_dict() or {}
-                                    u_role = str(u_data.get('role', '')).lower()
-                                    u_status = str(u_data.get('status', 'active')).lower()
-                                    if u_role in ('admin', 'administrator') and u_status not in ('disabled', 'suspended', 'rejected', 'pending'):
-                                        is_in_memory_admin = True
+                                if db is not None:
+                                    u_doc = db.collection('users').document(uid).get()
+                                    if u_doc and getattr(u_doc, 'exists', True):
+                                        u_data = u_doc.to_dict() or {}
+                                        u_role = str(u_data.get('role', '')).lower()
+                                        u_status = str(u_data.get('status', 'active')).lower()
+                                        if u_role in ('admin', 'administrator') and u_status not in ('disabled', 'suspended', 'rejected', 'pending'):
+                                            is_in_memory_admin = True
                             except Exception:
                                 pass
 
                         if is_admin_email or is_admin_uid or is_admin_claim or is_in_memory_admin:
-                            request.current_user = {
+                            g.current_user = {
                                 "uid": uid,
                                 "email": email or (admin_emails[0] if admin_emails else "admin@andhrasofttech.com"),
                                 "role": "admin"
@@ -284,14 +286,14 @@ def require_user_auth(f):
         if Settings.TESTING:
             if token == "test_admin_token":
                 admin_emails = Settings.get_admin_emails()
-                request.current_user = {
+                g.current_user = {
                     "uid": "test_admin_uid",
                     "email": admin_emails[0] if admin_emails else "admin@andhrasofttech.com",
                     "role": "admin"
                 }
                 return f(*args, **kwargs)
             elif token == "test_user_token":
-                request.current_user = {
+                g.current_user = {
                     "uid": "test_user_uid",
                     "email": "test_user@example.com",
                     "role": "user"
@@ -299,7 +301,7 @@ def require_user_auth(f):
                 return f(*args, **kwargs)
             elif token.startswith("test_user_"):
                 uid = token.replace("test_", "")
-                request.current_user = {
+                g.current_user = {
                     "uid": uid,
                     "email": f"{uid}@example.com",
                     "role": "user"
@@ -327,7 +329,7 @@ def require_user_auth(f):
                     (email and email in admin_emails) or
                     (uid and uid in admin_uids)
                 )
-                request.current_user = {
+                g.current_user = {
                     "uid": uid,
                     "email": email,
                     "role": "admin" if is_admin else "user",
@@ -363,7 +365,7 @@ def require_user_auth(f):
                         (email and email in admin_emails) or
                         (uid and uid in admin_uids)
                     )
-                    request.current_user = {
+                    g.current_user = {
                         "uid": uid,
                         "email": email,
                         "role": "admin" if is_admin else "user",
