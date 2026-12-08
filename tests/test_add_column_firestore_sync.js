@@ -19,8 +19,8 @@
 import assert from 'node:assert';
 import {
   DEFAULT_COLUMNS,
-  CANONICAL_FURNITURE_PRESET,
-  buildFurnitureLeadsColumns,
+  CANONICAL_REQUIRED_DATA_PRESET,
+  buildRequiredDataColumns,
   validateAndNormalizeColumns,
   validateAndNormalizePreset,
   isFieldSupportedBySource,
@@ -77,7 +77,7 @@ function createColumnDefinition({ label, key, type = 'text', isRequired = false,
   };
 }
 
-const initialColumns = buildFurnitureLeadsColumns();
+const initialColumns = buildRequiredDataColumns();
 
 // Test normal custom column addition
 const newCol1 = createColumnDefinition({
@@ -156,12 +156,12 @@ function mockGetTablePresetById(id) {
 }
 
 // Seed initial canonical preset in mock Firestore
-mockSaveTablePreset(CANONICAL_FURNITURE_PRESET.id, CANONICAL_FURNITURE_PRESET);
+mockSaveTablePreset(CANONICAL_REQUIRED_DATA_PRESET.id, CANONICAL_REQUIRED_DATA_PRESET);
 
-const savedPresetBefore = mockGetTablePresetById('preset_furniture_leads');
+const savedPresetBefore = mockGetTablePresetById('preset_required_data');
 assert.ok(savedPresetBefore, 'Canonical preset must exist in Firestore');
 assert.strictEqual(savedPresetBefore.columns.length, DEFAULT_COLUMNS.length);
-console.log('[PASS] 2a. Initial Firestore document verified at path: /tablePresets/preset_furniture_leads');
+console.log('[PASS] 2a. Initial Firestore document verified at path: /tablePresets/preset_required_data');
 
 // Save modified preset containing new custom column
 const updatedColumns = [...initialColumns, newCol1];
@@ -170,11 +170,11 @@ const savePayload = {
   columns: updatedColumns,
 };
 
-const saveResult = mockSaveTablePreset('preset_furniture_leads', savePayload);
-assert.strictEqual(saveResult.id, 'preset_furniture_leads');
+const saveResult = mockSaveTablePreset('preset_required_data', savePayload);
+assert.strictEqual(saveResult.id, 'preset_required_data');
 assert.ok(saveResult.enabled_columns.includes('gst_number'), 'gst_number must be in enabled_columns');
 assert.strictEqual(saveResult.columns.length, initialColumns.length + 1);
-console.log('[PASS] 2b. Successfully persisted preset with custom column to Firestore: /tablePresets/preset_furniture_leads');
+console.log('[PASS] 2b. Successfully persisted preset with custom column to Firestore: /tablePresets/preset_required_data');
 
 // ------------------------------------------------------------------------------
 // TEST 3: Page Reload Verification (Reopening Preset from Firestore)
@@ -182,12 +182,12 @@ console.log('[PASS] 2b. Successfully persisted preset with custom column to Fire
 console.log('\n--- TEST 3: Page Reload & Preset Reopening Verification ---');
 
 // Simulate page reload: fetch fresh preset from Firestore
-const reloadedPreset = mockGetTablePresetById('preset_furniture_leads');
+const reloadedPreset = mockGetTablePresetById('preset_required_data');
 assert.ok(reloadedPreset, 'Must successfully reload preset from Firestore');
 
 // Normalize reloaded preset
 const normalizedReloaded = validateAndNormalizePreset(reloadedPreset);
-assert.strictEqual(normalizedReloaded.id, 'preset_furniture_leads');
+assert.strictEqual(normalizedReloaded.id, 'preset_required_data');
 assert.strictEqual(normalizedReloaded.columns.length, initialColumns.length + 1);
 
 // Find the custom column in reloaded preset

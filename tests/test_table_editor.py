@@ -174,52 +174,58 @@ class TestTableEditorAndPresets(unittest.TestCase):
         self.assertIn("Hospitality Leads", usage_data['used_in_presets'])
         print("[PASS] Test 3: Column reordered, renamed, deleted, and usage verified.")
 
-    def test_04_furniture_leads_idempotent_initialization(self):
-        """4. Initializing Furniture Leads without duplicates with exact required order."""
+    def test_04_required_data_idempotent_initialization(self):
+        """4. Initializing Required Data without duplicates with exact 18-column order."""
         # Call init-defaults multiple times
         for _ in range(3):
             res_init = self.client.post('/api/v1/presets/init-defaults', headers=self.admin_headers)
             self.assertEqual(res_init.status_code, 200)
 
-        # Verify only one Furniture Leads preset exists
+        # Verify only one Required Data preset exists and legacy Furniture Leads is gone
         res_list = self.client.get('/api/v1/presets', headers=self.admin_headers)
         all_presets = res_list.get_json()['data']
-        furniture_matches = [p for p in all_presets if p['id'] == 'preset_furniture_leads' or p['name'] == 'Furniture Leads']
-        self.assertEqual(len(furniture_matches), 1, "Duplicate Furniture Leads presets detected!")
+        req_matches = [p for p in all_presets if p['id'] == 'preset_required_data' or p['name'] == 'Required Data']
+        self.assertEqual(len(req_matches), 1, "Duplicate Required Data presets detected!")
+        self.assertFalse(any(p['name'] == 'Furniture Leads' for p in all_presets), "Legacy Furniture Leads system preset must be replaced")
 
-        furn = furniture_matches[0]
-        self.assertEqual(furn['name'], "Furniture Leads")
-        self.assertTrue(furn.get('is_system'))
-        self.assertTrue(furn.get('is_default'))
+        req_preset = req_matches[0]
+        self.assertEqual(req_preset['name'], "Required Data")
+        self.assertTrue(req_preset.get('is_system'))
+        self.assertTrue(req_preset.get('is_default'))
 
-        # Verify exact required enabled column order:
-        # 1. Business Name, 2. Category, 3. Phone, 4. Address, 5. Website
-        enabled_cols = [c for c in furn['columns'] if c.get('is_enabled')]
+        # Verify exact 18 required enabled column keys in order
+        enabled_cols = [c for c in req_preset['columns'] if c.get('is_enabled')]
         enabled_keys = [c['key'] for c in enabled_cols]
-        expected_keys = ["business_name", "category", "phone", "address", "website"]
+        expected_keys = [
+            "business_name", "category", "phone_number", "alternate_phone", "email",
+            "website", "full_address", "city", "district", "state", "pincode",
+            "google_rating", "total_reviews", "google_maps_url", "latitude",
+            "longitude", "business_status", "image_url",
+        ]
         self.assertEqual(enabled_keys, expected_keys, f"Expected {expected_keys}, got {enabled_keys}")
+        self.assertTrue(enabled_cols[0]['is_required'])
 
-        # Check that remaining default columns exist but are disabled
-        disabled_cols = [c for c in furn['columns'] if not c.get('is_enabled')]
+        # Check that remaining standard columns exist in disabled state
+        disabled_cols = [c for c in req_preset['columns'] if not c.get('is_enabled')]
         self.assertGreater(len(disabled_cols), 5)
-        print("[PASS] Test 4: Furniture Leads preset idempotently seeded with exact 5 ordered enabled columns.")
+        print("[PASS] Test 4: Required Data preset idempotently seeded with exact 18 ordered enabled columns.")
 
     def test_05_select_preset_before_extraction(self):
-        """5. Selecting a preset before extraction and persisting preset snapshot with job."""
+        """5. Selecting Required Data preset before extraction and persisting preset snapshot with job."""
         res_job = self.client.post('/api/v1/collections', headers=self.admin_headers, json={
             "category": "Furniture",
             "location": "Rajahmundry",
             "target_count": 25,
             "source": "google_places",
-            "preset_id": "preset_furniture_leads"
+            "preset_id": "preset_required_data"
         })
         self.assertIn(res_job.status_code, (200, 201))
         job_data = res_job.get_json()['data']
-        self.assertEqual(job_data['preset_id'], "preset_furniture_leads")
-        self.assertEqual(job_data['preset_name'], "Furniture Leads")
+        self.assertEqual(job_data['preset_id'], "preset_required_data")
+        self.assertEqual(job_data['preset_name'], "Required Data")
         self.assertIsInstance(job_data['preset_columns'], list)
-        self.assertEqual(len(job_data['preset_columns']), 5)
-        print("[PASS] Test 5: Collection created with selected preset_id and preset_columns snapshot.")
+        self.assertEqual(len(job_data['preset_columns']), 18)
+        print("[PASS] Test 5: Collection created with selected preset_id and 18-column preset_columns snapshot.")
 
     def test_06_reject_unsupported_required_columns(self):
         """6. Rejecting extraction when a required column cannot be supplied by the source."""
@@ -326,9 +332,9 @@ class TestTableEditorAndPresets(unittest.TestCase):
         print("[PASS] Test 9: Firestore vendor record saved with custom_fields intact.")
 
     def test_10_export_xlsx_exact_configured_column_order(self):
-        """10. Exporting XLSX in the exact configured column order of Furniture Leads."""
+        """10. Exporting XLSX in the exact configured 18-column order of Required Data."""
         res_exp = self.client.post('/api/v1/exports', headers=self.admin_headers, json={
-            "preset_id": "preset_furniture_leads",
+            "preset_id": "preset_required_data",
             "format": "xlsx",
         })
         self.assertEqual(res_exp.status_code, 200)
@@ -346,16 +352,20 @@ class TestTableEditorAndPresets(unittest.TestCase):
         # Parse Excel bytes with pandas/openpyxl
         stream = io.BytesIO(res_dl.data)
         df = pd.read_excel(stream, engine='openpyxl')
-        
-        # Verify exact columns in order: Business Name, Category, Phone, Address, Website
-        expected_columns = ["Business Name", "Category", "Phone", "Address", "Website"]
+
+        expected_columns = [
+            "Business Name", "Category", "Phone Number", "Alternate Phone", "Email",
+            "Website", "Full Address", "City", "District", "State", "Pincode",
+            "Google Rating", "Total Reviews", "Google Maps URL", "Latitude",
+            "Longitude", "Business Status", "Image URL",
+        ]
         self.assertEqual(list(df.columns), expected_columns)
-        print(f"[PASS] Test 10: Exported XLSX has exact configured column order: {list(df.columns)}.")
+        print(f"[PASS] Test 10: Exported XLSX has exact configured 18-column order: {list(df.columns)}.")
 
     def test_11_export_all_matching_records_streaming(self):
         """11. Exporting all matching records through backend pagination/streaming."""
         res_exp = self.client.post('/api/v1/exports', headers=self.admin_headers, json={
-            "preset_id": "preset_furniture_leads",
+            "preset_id": "preset_required_data",
             "format": "csv",
             "export_all": True,
         })
@@ -440,6 +450,53 @@ class TestTableEditorAndPresets(unittest.TestCase):
         self.assertEqual(status_info['status'], "quota_exceeded")
         self.assertFalse(status_info['is_available'])
         print(f"[PASS] Test 14: Provider errors safely raise exception without false success: {status_info['status']}.")
+
+    def test_15_dynamic_selected_columns_and_custom_column_export(self):
+        """15. Custom selected column subset + custom column persists and exports in exact order."""
+        db = get_firestore_db()
+        custom_cols = [
+            {"key": "business_name", "label": "Business Name", "is_enabled": True, "is_required": True},
+            {"key": "phone_number", "label": "Phone Number", "is_enabled": True},
+            {"key": "google_rating", "label": "Google Rating", "is_enabled": True},
+            {"key": "owner_name", "label": "Owner Name", "is_enabled": True, "is_custom": True},
+        ]
+        res_job = self.client.post('/api/v1/collections', headers=self.admin_headers, json={
+            "category": "Electronics",
+            "location": "Vijayawada",
+            "target_count": 5,
+            "source": "google_places",
+            "preset_id": "preset_required_data",
+            "preset_columns": custom_cols,
+        })
+        self.assertIn(res_job.status_code, (200, 201))
+        col_id = res_job.get_json()['data']['id']
+        self.assertEqual([c['key'] for c in res_job.get_json()['data']['preset_columns']], [
+            "business_name", "phone_number", "google_rating", "owner_name"
+        ])
+
+        db.collection('vendors').document('ven_dyn_exp_1').set({
+            "id": "ven_dyn_exp_1",
+            "collection_id": col_id,
+            "business_name": "Vijayawada Electronics",
+            "phone_number": "+91 86624 12345",
+            "google_rating": 4.8,
+            "custom_fields": {"owner_name": ""},
+        })
+
+        res_exp = self.client.post('/api/v1/exports', headers=self.admin_headers, json={
+            "collection_id": col_id,
+            "format": "xlsx",
+        })
+        self.assertEqual(res_exp.status_code, 200)
+        exp_id = res_exp.get_json()['data']['export_id']
+        res_dl = self.client.get(f"/api/v1/exports/{exp_id}/download")
+        df = pd.read_excel(io.BytesIO(res_dl.data), engine='openpyxl')
+        self.assertEqual(list(df.columns), ["Business Name", "Phone Number", "Google Rating", "Owner Name"])
+        self.assertEqual(df.iloc[0]["Business Name"], "Vijayawada Electronics")
+        self.assertEqual(df.iloc[0]["Phone Number"], "+91 86624 12345")
+        self.assertEqual(df.iloc[0]["Google Rating"], 4.8)
+        self.assertTrue(pd.isna(df.iloc[0]["Owner Name"]) or df.iloc[0]["Owner Name"] == "")
+        print("[PASS] Test 15: Dynamic selected + custom columns export in exact order without fabricating values.")
 
 
 if __name__ == '__main__':

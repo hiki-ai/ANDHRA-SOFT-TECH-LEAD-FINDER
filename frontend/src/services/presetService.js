@@ -14,7 +14,7 @@
 
 import { apiClient } from './apiClient';
 import { firestoreService } from './firestoreService';
-import { CANONICAL_FURNITURE_PRESET, DEFAULT_COLUMNS } from '../utils/tableSchema';
+import { CANONICAL_REQUIRED_DATA_PRESET, DEFAULT_COLUMNS } from '../utils/tableSchema';
 
 export const presetService = {
   /**
@@ -59,7 +59,7 @@ export const presetService = {
     // 3. Resilient fallback: return canonical system preset so TableEditor never crashes
     return {
       success: true,
-      data: [CANONICAL_FURNITURE_PRESET],
+      data: [CANONICAL_REQUIRED_DATA_PRESET],
       default_columns: DEFAULT_COLUMNS,
       source_capabilities: {},
       _warning: apiError?.message,
@@ -90,8 +90,8 @@ export const presetService = {
     }
 
     // 3. Fallback to canonical preset if matching ID
-    if (id === CANONICAL_FURNITURE_PRESET.id) {
-      return CANONICAL_FURNITURE_PRESET;
+    if (id === CANONICAL_REQUIRED_DATA_PRESET.id || id === 'preset_furniture_leads') {
+      return CANONICAL_REQUIRED_DATA_PRESET;
     }
 
     return null;
@@ -212,14 +212,14 @@ export const presetService = {
   },
 
   /**
-   * Idempotently re-initializes canonical system presets (e.g. 'Furniture Leads').
+   * Idempotently re-initializes canonical system presets (e.g. 'Required Data').
    */
   async resetDefaults() {
     // 1. Restore canonical preset to Cloud Firestore
     try {
       await firestoreService.saveTablePreset(
-        CANONICAL_FURNITURE_PRESET.id,
-        CANONICAL_FURNITURE_PRESET
+        CANONICAL_REQUIRED_DATA_PRESET.id,
+        CANONICAL_REQUIRED_DATA_PRESET
       );
     } catch (fsErr) {
       console.warn('[PresetService] Firestore resetDefaults notice:', fsErr?.message);

@@ -142,15 +142,22 @@ class CollectionWorker:
                         if col.get('is_custom'):
                             custom_fields_template[k] = ""
         else:
-            # Canonical fallback to standard 5 furniture leads columns
-            selected_keys = {"business_name", "category", "phone", "address", "website"}
+            # Canonical fallback to standard 18 Required Data columns
+            selected_keys = {
+                "business_name", "category", "phone_number", "alternate_phone", "email",
+                "website", "full_address", "city", "district", "state", "pincode",
+                "google_rating", "total_reviews", "google_maps_url", "latitude",
+                "longitude", "business_status", "image_url",
+            }
 
         search_options = {"should_stop": should_stop, "selected_columns": preset_columns}
         source_id = connector.get_source_id() if hasattr(connector, "get_source_id") else ""
         if source_id == "google_places":
             provider_column_keys = {
-                "business_name", "category", "phone", "address", "city", "state",
-                "website", "rating", "review_count", "place_id", "source_id",
+                "business_name", "category", "phone", "phone_number", "address", "full_address",
+                "city", "district", "state", "pincode", "website", "rating", "google_rating",
+                "review_count", "total_reviews", "google_maps_url", "source_url", "latitude",
+                "longitude", "business_status", "place_id", "source_id",
             }
             search_options["selected_columns"] = [
                 column for column in (preset_columns or [])
@@ -160,7 +167,7 @@ class CollectionWorker:
                 ) or (isinstance(column, str) and column in provider_column_keys)
             ]
             search_options["include_photos"] = bool(
-                selected_keys.intersection((*GooglePlacesPhotoMapper.IMAGE_FIELDS, "image_count"))
+                selected_keys.intersection((*GooglePlacesPhotoMapper.IMAGE_FIELDS, "image_url", "image_count"))
             )
 
         try:
@@ -172,7 +179,7 @@ class CollectionWorker:
                 found_count += 1
                 mapped_record = raw_record
                 image_fields = (*GooglePlacesPhotoMapper.IMAGE_FIELDS, "image_count")
-                if source_id == "google_places" and selected_keys.intersection(image_fields):
+                if source_id == "google_places" and selected_keys.intersection((*image_fields, "image_url")):
                     mapped_record = GooglePlacesPhotoMapper.map_record(raw_record, connector.fetch_photo_uri)
 
                 normalized = RecordNormalizer.normalize(mapped_record)
@@ -262,12 +269,22 @@ class CollectionWorker:
                     vendor_doc["category"] = normalized.get('category', category)
                 if "phone" in selected_keys:
                     vendor_doc["phone"] = phone
+                if "phone_number" in selected_keys:
+                    vendor_doc["phone_number"] = normalized.get('phone_number', phone)
+                if "alternate_phone" in selected_keys:
+                    vendor_doc["alternate_phone"] = normalized.get('alternate_phone', '')
                 if "address" in selected_keys:
                     vendor_doc["address"] = normalized.get('address', '')
+                if "full_address" in selected_keys:
+                    vendor_doc["full_address"] = normalized.get('full_address', normalized.get('address', ''))
                 if "city" in selected_keys:
                     vendor_doc["city"] = city
+                if "district" in selected_keys:
+                    vendor_doc["district"] = normalized.get('district', '')
                 if "state" in selected_keys:
                     vendor_doc["state"] = normalized.get('state', 'Andhra Pradesh')
+                if "pincode" in selected_keys:
+                    vendor_doc["pincode"] = normalized.get('pincode', '')
                 if "website" in selected_keys:
                     vendor_doc["website"] = normalized.get('website', '')
                 if "email" in selected_keys:
@@ -275,8 +292,22 @@ class CollectionWorker:
                     vendor_doc["email"] = normalized.get('email', '')
                 if "rating" in selected_keys:
                     vendor_doc["rating"] = float(normalized.get('rating', 0.0) or 0.0)
+                if "google_rating" in selected_keys:
+                    vendor_doc["google_rating"] = normalized.get('google_rating', '')
                 if "review_count" in selected_keys:
                     vendor_doc["review_count"] = int(normalized.get('review_count', 0) or 0)
+                if "total_reviews" in selected_keys:
+                    vendor_doc["total_reviews"] = normalized.get('total_reviews', '')
+                if "google_maps_url" in selected_keys:
+                    vendor_doc["google_maps_url"] = normalized.get('google_maps_url', '')
+                if "latitude" in selected_keys:
+                    vendor_doc["latitude"] = normalized.get('latitude', '')
+                if "longitude" in selected_keys:
+                    vendor_doc["longitude"] = normalized.get('longitude', '')
+                if "business_status" in selected_keys:
+                    vendor_doc["business_status"] = normalized.get('business_status', '')
+                if "image_url" in selected_keys:
+                    vendor_doc["image_url"] = normalized.get('image_url') or normalized.get('image_1_url') or ''
                 for image_field in image_fields:
                     if image_field in selected_keys:
                         value = normalized.get(image_field)

@@ -6,9 +6,7 @@
  * Location: frontend/src/utils/tableSchema.js
  *
  * Provides schema validation, column normalization, canonical preset defaults,
- * and null-safe source capability audits. Guarantees that neither TableEditor
- * nor downstream components can encounter runtime TypeErrors like
- * "Cannot use 'in' operator to search for 'business_name' in undefined".
+ * and null-safe source capability audits.
  * ==============================================================================
  */
 
@@ -24,7 +22,29 @@ export const VALID_DATA_TYPES = [
   'boolean',
 ];
 
-// Canonical Default Columns mapping 1-to-1 with Cloud Firestore vendor schema
+// Exact 18 default column keys for Required Data preset (in exact order)
+export const REQUIRED_DATA_COLUMN_KEYS = [
+  'business_name',
+  'category',
+  'phone_number',
+  'alternate_phone',
+  'email',
+  'website',
+  'full_address',
+  'city',
+  'district',
+  'state',
+  'pincode',
+  'google_rating',
+  'total_reviews',
+  'google_maps_url',
+  'latitude',
+  'longitude',
+  'business_status',
+  'image_url',
+];
+
+// Canonical Standard Columns mapping 1-to-1 with Cloud Firestore vendor schema
 export const DEFAULT_COLUMNS = [
   {
     key: 'business_name',
@@ -49,9 +69,9 @@ export const DEFAULT_COLUMNS = [
     description: 'Primary industry classification',
   },
   {
-    key: 'phone',
-    name: 'phone',
-    label: 'Phone',
+    key: 'phone_number',
+    name: 'phone_number',
+    label: 'Phone Number',
     data_type: 'phone',
     position: 2,
     is_enabled: true,
@@ -60,88 +80,177 @@ export const DEFAULT_COLUMNS = [
     description: 'Primary contact telephone or mobile number',
   },
   {
-    key: 'address',
-    name: 'address',
-    label: 'Address',
-    data_type: 'text',
+    key: 'alternate_phone',
+    name: 'alternate_phone',
+    label: 'Alternate Phone',
+    data_type: 'phone',
     position: 3,
     is_enabled: true,
     is_required: false,
     is_custom: false,
-    description: 'Full street address or storefront location',
-  },
-  {
-    key: 'city',
-    name: 'city',
-    label: 'City',
-    data_type: 'text',
-    position: 4,
-    is_enabled: false,
-    is_required: false,
-    is_custom: false,
-    description: 'City or municipality',
-  },
-  {
-    key: 'state',
-    name: 'state',
-    label: 'State',
-    data_type: 'text',
-    position: 5,
-    is_enabled: false,
-    is_required: false,
-    is_custom: false,
-    description: 'State or administrative region',
-  },
-  {
-    key: 'website',
-    name: 'website',
-    label: 'Website',
-    data_type: 'url',
-    position: 6,
-    is_enabled: true,
-    is_required: false,
-    is_custom: false,
-    description: 'Official company website or web profile',
+    description: 'Secondary telephone number if provided',
   },
   {
     key: 'email',
     name: 'email',
     label: 'Email',
     data_type: 'email',
-    position: 7,
-    is_enabled: false,
+    position: 4,
+    is_enabled: true,
     is_required: false,
     is_custom: false,
     description: 'Electronic mail contact address',
   },
   {
-    key: 'rating',
-    name: 'rating',
-    label: 'Rating',
-    data_type: 'rating',
+    key: 'website',
+    name: 'website',
+    label: 'Website',
+    data_type: 'url',
+    position: 5,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Official company website or web profile',
+  },
+  {
+    key: 'full_address',
+    name: 'full_address',
+    label: 'Full Address',
+    data_type: 'text',
+    position: 6,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Complete formatted street address',
+  },
+  {
+    key: 'city',
+    name: 'city',
+    label: 'City',
+    data_type: 'text',
+    position: 7,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'City or municipality',
+  },
+  {
+    key: 'district',
+    name: 'district',
+    label: 'District',
+    data_type: 'text',
     position: 8,
-    is_enabled: false,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'District or county administrative division',
+  },
+  {
+    key: 'state',
+    name: 'state',
+    label: 'State',
+    data_type: 'text',
+    position: 9,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'State or administrative region',
+  },
+  {
+    key: 'pincode',
+    name: 'pincode',
+    label: 'Pincode',
+    data_type: 'text',
+    position: 10,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Postal / ZIP code',
+  },
+  {
+    key: 'google_rating',
+    name: 'google_rating',
+    label: 'Google Rating',
+    data_type: 'rating',
+    position: 11,
+    is_enabled: true,
     is_required: false,
     is_custom: false,
     description: 'Customer feedback average score (0 to 5)',
   },
   {
-    key: 'review_count',
-    name: 'review_count',
-    label: 'Review Count',
+    key: 'total_reviews',
+    name: 'total_reviews',
+    label: 'Total Reviews',
     data_type: 'number',
-    position: 9,
-    is_enabled: false,
+    position: 12,
+    is_enabled: true,
     is_required: false,
     is_custom: false,
     description: 'Total count of public reviews',
   },
   {
+    key: 'google_maps_url',
+    name: 'google_maps_url',
+    label: 'Google Maps URL',
+    data_type: 'url',
+    position: 13,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Direct Google Maps listing link',
+  },
+  {
+    key: 'latitude',
+    name: 'latitude',
+    label: 'Latitude',
+    data_type: 'number',
+    position: 14,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Geographic latitude coordinate',
+  },
+  {
+    key: 'longitude',
+    name: 'longitude',
+    label: 'Longitude',
+    data_type: 'number',
+    position: 15,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Geographic longitude coordinate',
+  },
+  {
+    key: 'business_status',
+    name: 'business_status',
+    label: 'Business Status',
+    data_type: 'text',
+    position: 16,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Operational status (e.g., OPERATIONAL, CLOSED_TEMPORARILY)',
+  },
+  {
+    key: 'image_url',
+    name: 'image_url',
+    label: 'Image URL',
+    data_type: 'url',
+    position: 17,
+    is_enabled: true,
+    is_required: false,
+    is_custom: false,
+    description: 'Primary shop/business photo URL',
+  },
+  // Additional standard columns available in Add / Select More Columns
+  {
     key: 'source',
     name: 'source',
     label: 'Source',
     data_type: 'text',
-    position: 10,
+    position: 18,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -152,7 +261,7 @@ export const DEFAULT_COLUMNS = [
     name: 'source_id',
     label: 'Source ID',
     data_type: 'text',
-    position: 11,
+    position: 19,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -163,7 +272,7 @@ export const DEFAULT_COLUMNS = [
     name: 'status',
     label: 'Status',
     data_type: 'text',
-    position: 12,
+    position: 20,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -174,7 +283,7 @@ export const DEFAULT_COLUMNS = [
     name: 'data_quality_score',
     label: 'Data Quality',
     data_type: 'number',
-    position: 13,
+    position: 21,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -185,7 +294,7 @@ export const DEFAULT_COLUMNS = [
     name: 'created_at',
     label: 'Created At',
     data_type: 'date',
-    position: 14,
+    position: 22,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -196,29 +305,18 @@ export const DEFAULT_COLUMNS = [
     name: 'updated_at',
     label: 'Updated At',
     data_type: 'date',
-    position: 15,
+    position: 23,
     is_enabled: false,
     is_required: false,
     is_custom: false,
     description: 'Record last updated timestamp',
   },
   {
-    key: 'image_1_url',
-    name: 'image_1_url',
-    label: 'Image 1 URL',
-    data_type: 'url',
-    position: 16,
-    is_enabled: false,
-    is_required: false,
-    is_custom: false,
-    description: 'First available Google Places shop photo',
-  },
-  {
     key: 'image_2_url',
     name: 'image_2_url',
     label: 'Image 2 URL',
     data_type: 'url',
-    position: 17,
+    position: 24,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -229,7 +327,7 @@ export const DEFAULT_COLUMNS = [
     name: 'image_3_url',
     label: 'Image 3 URL',
     data_type: 'url',
-    position: 18,
+    position: 25,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -240,7 +338,7 @@ export const DEFAULT_COLUMNS = [
     name: 'image_count',
     label: 'Image Count',
     data_type: 'number',
-    position: 19,
+    position: 26,
     is_enabled: false,
     is_required: false,
     is_custom: false,
@@ -249,21 +347,13 @@ export const DEFAULT_COLUMNS = [
 ];
 
 /**
- * Constructs the canonical column definitions for the 'Furniture Leads' system preset.
- * Exact enabled order:
- * 1. Business Name (required)
- * 2. Category
- * 3. Phone
- * 4. Address
- * 5. Website
- * Remaining 11 default columns are present but disabled.
+ * Constructs the canonical column definitions for the 'Required Data' system preset.
+ * Exact 18 enabled columns in order, with Business Name mandatory.
  */
-export function buildFurnitureLeadsColumns() {
-  const orderedKeys = ['business_name', 'category', 'phone', 'address', 'website'];
+export function buildRequiredDataColumns() {
   const columns = [];
 
-  // Enabled primary columns
-  orderedKeys.forEach((key, idx) => {
+  REQUIRED_DATA_COLUMN_KEYS.forEach((key, idx) => {
     const base = DEFAULT_COLUMNS.find((c) => c.key === key);
     if (base) {
       columns.push({
@@ -275,10 +365,9 @@ export function buildFurnitureLeadsColumns() {
     }
   });
 
-  // Remaining disabled default columns
-  let curPos = orderedKeys.length;
+  let curPos = REQUIRED_DATA_COLUMN_KEYS.length;
   DEFAULT_COLUMNS.forEach((base) => {
-    if (!orderedKeys.includes(base.key)) {
+    if (!REQUIRED_DATA_COLUMN_KEYS.includes(base.key)) {
       columns.push({
         ...base,
         position: curPos++,
@@ -291,15 +380,15 @@ export function buildFurnitureLeadsColumns() {
   return columns;
 }
 
-// Canonical Furniture Leads Preset template
-export const CANONICAL_FURNITURE_PRESET = {
-  id: 'preset_furniture_leads',
-  name: 'Furniture Leads',
-  description: 'Optimized preset for furniture vendor lead extraction with essential contact details.',
+// Canonical Required Data Preset template
+export const CANONICAL_REQUIRED_DATA_PRESET = {
+  id: 'preset_required_data',
+  name: 'Required Data',
+  description: 'Standard lead extraction preset with 18 essential business, contact, location, rating, and media fields.',
   is_system: true,
   is_default: true,
-  columns: buildFurnitureLeadsColumns(),
-  enabled_columns: ['business_name', 'category', 'phone', 'address', 'website'],
+  columns: buildRequiredDataColumns(),
+  enabled_columns: [...REQUIRED_DATA_COLUMN_KEYS],
   required_columns: ['business_name'],
   extraction_config: {
     source: 'google_places',
@@ -316,16 +405,12 @@ export const CANONICAL_FURNITURE_PRESET = {
 /**
  * Validates and normalizes an array of column definitions.
  * Handles missing schema, malformed objects, duplicate keys, and missing properties safely.
- *
- * @param {Array} rawColumns - The raw columns array from preset or API
- * @param {Array} fallbackColumns - Optional fallback columns list if rawColumns is invalid
- * @returns {Array} A clean, strictly validated array of column definition objects
  */
 export function validateAndNormalizeColumns(rawColumns, fallbackColumns = null) {
   if (!Array.isArray(rawColumns) || rawColumns.length === 0) {
     return Array.isArray(fallbackColumns) && fallbackColumns.length > 0
       ? JSON.parse(JSON.stringify(fallbackColumns))
-      : buildFurnitureLeadsColumns();
+      : buildRequiredDataColumns();
   }
 
   const seenKeys = new Set();
@@ -378,11 +463,11 @@ export function validateAndNormalizeColumns(rawColumns, fallbackColumns = null) 
   if (normalized.length === 0) {
     return Array.isArray(fallbackColumns) && fallbackColumns.length > 0
       ? JSON.parse(JSON.stringify(fallbackColumns))
-      : buildFurnitureLeadsColumns();
+      : buildRequiredDataColumns();
   }
 
-  // Ensure consecutive zero-indexed positions
-  const photoColumnKeys = ['image_1_url', 'image_2_url', 'image_3_url', 'image_count'];
+  // Ensure optional secondary photo columns exist when business_name is present
+  const photoColumnKeys = ['image_2_url', 'image_3_url', 'image_count'];
   if (normalized.some((col) => col.key === 'business_name')) {
     DEFAULT_COLUMNS.filter((col) => photoColumnKeys.includes(col.key) && !seenKeys.has(col.key))
       .forEach((col) => {
@@ -403,15 +488,10 @@ export function validateAndNormalizeColumns(rawColumns, fallbackColumns = null) 
 
 /**
  * Validates and normalizes a preset configuration object.
- * Returns a structurally sound preset with sanitized columns and configuration.
- *
- * @param {Object} rawPreset - The raw preset object from Firestore or user input
- * @param {Array} fallbackColumns - Optional fallback columns list
- * @returns {Object} A sanitized preset configuration object
  */
 export function validateAndNormalizePreset(rawPreset, fallbackColumns = null) {
   if (!rawPreset || typeof rawPreset !== 'object') {
-    return JSON.parse(JSON.stringify(CANONICAL_FURNITURE_PRESET));
+    return JSON.parse(JSON.stringify(CANONICAL_REQUIRED_DATA_PRESET));
   }
 
   const id = String(rawPreset.id || `preset_${Date.now()}`);
@@ -441,12 +521,6 @@ export function validateAndNormalizePreset(rawPreset, fallbackColumns = null) {
 
 /**
  * Safely inspects whether a column key is supported by a specific data provider connector.
- * Completely immune to TypeError: Cannot use 'in' operator on undefined/null.
- *
- * @param {Object|null|undefined} capabilities - Source capabilities registry
- * @param {string} source - Connector identifier (e.g. 'google_places')
- * @param {Object|string} colOrKey - Column object or column string key
- * @returns {boolean} Whether the provider supports extracting this field
  */
 export function isFieldSupportedBySource(capabilities, source = 'google_places', colOrKey = null) {
   const key = typeof colOrKey === 'string' ? colOrKey : colOrKey?.key;
@@ -454,7 +528,6 @@ export function isFieldSupportedBySource(capabilities, source = 'google_places',
 
   const isCustom = typeof colOrKey === 'object' ? Boolean(colOrKey?.is_custom) : false;
 
-  // Safe traversal without 'in' operator on undefined
   if (capabilities && typeof capabilities === 'object' && source in capabilities) {
     const sourceCaps = capabilities[source];
     if (sourceCaps && typeof sourceCaps === 'object' && key in sourceCaps) {
@@ -462,19 +535,13 @@ export function isFieldSupportedBySource(capabilities, source = 'google_places',
     }
   }
 
-  // Safe fallback heuristics when capability schema is loading, missing, or malformed
   if (isCustom) return false;
-  if (key === 'email') return false;
+  if (key === 'email' || key === 'alternate_phone') return false;
   return true;
 }
 
 /**
  * Safely retrieves capability metadata for a column and data provider.
- *
- * @param {Object|null|undefined} capabilities - Source capabilities registry
- * @param {string} source - Connector identifier
- * @param {Object|string} colOrKey - Column object or column string key
- * @returns {Object} Structured capability info (supported, availability, reason)
  */
 export function getFieldCapabilityInfo(capabilities, source = 'google_places', colOrKey = null) {
   const key = typeof colOrKey === 'string' ? colOrKey : colOrKey?.key;
@@ -520,9 +587,72 @@ export function getFieldCapabilityInfo(capabilities, source = 'google_places', c
     };
   }
 
+  if (key === 'alternate_phone') {
+    return {
+      supported: false,
+      availability: 'unavailable',
+      reason: 'Google Maps Platform Places API returns a single primary phone number.',
+    };
+  }
+
   return {
     supported: true,
     availability: 'full',
     reason: '',
   };
+}
+
+const VENDOR_FIELD_ALIASES = {
+  phone_number: ['phone'],
+  phone: ['phone_number'],
+  full_address: ['address'],
+  address: ['full_address'],
+  google_rating: ['rating'],
+  rating: ['google_rating'],
+  total_reviews: ['review_count'],
+  review_count: ['total_reviews'],
+  google_maps_url: ['source_url'],
+  source_url: ['google_maps_url'],
+  image_url: ['image_1_url'],
+  image_1_url: ['image_url'],
+  source_id: ['place_id'],
+  place_id: ['source_id'],
+};
+
+/**
+ * Safely resolves a column value from a vendor record, supporting aliases and custom_fields.
+ */
+export function resolveVendorFieldValue(vendor, colOrKey) {
+  if (!vendor || typeof vendor !== 'object') return '—';
+  const key = typeof colOrKey === 'string' ? colOrKey : (colOrKey?.key || colOrKey?.name);
+  const label = typeof colOrKey === 'object' ? colOrKey?.label : undefined;
+  if (!key) return '—';
+
+  const candidates = [key, ...(VENDOR_FIELD_ALIASES[key] || [])];
+  for (const k of candidates) {
+    const direct = vendor[k];
+    if (direct !== undefined && direct !== null && direct !== '') {
+      return direct;
+    }
+    if (vendor.custom_fields && typeof vendor.custom_fields === 'object') {
+      const cf = vendor.custom_fields[k];
+      if (cf !== undefined && cf !== null && cf !== '') {
+        return cf;
+      }
+    }
+  }
+
+  if (label) {
+    if (vendor[label] !== undefined && vendor[label] !== null && vendor[label] !== '') {
+      return vendor[label];
+    }
+    if (vendor.custom_fields && typeof vendor.custom_fields === 'object') {
+      const cfLabel = vendor.custom_fields[label];
+      if (cfLabel !== undefined && cfLabel !== null && cfLabel !== '') {
+        return cfLabel;
+      }
+    }
+  }
+
+  return '—';
 }

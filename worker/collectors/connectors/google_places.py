@@ -193,18 +193,28 @@ class GooglePlacesConnector(BaseCollector):
         # Essential internal fields needed for pagination, business identification & typing
         mask_parts = ["places.id", "places.displayName", "places.types", "nextPageToken"]
 
-        if any(k in selected_keys for k in ('address', 'city', 'state', 'pincode', 'area', 'district')):
+        if any(k in selected_keys for k in ('address', 'full_address', 'area')):
             mask_parts.append("places.formattedAddress")
-        if any(k in selected_keys for k in ('phone', 'alternate_phone')):
+        if any(k in selected_keys for k in ('city', 'district', 'state', 'pincode')):
+            if "places.formattedAddress" not in mask_parts:
+                mask_parts.append("places.formattedAddress")
+            mask_parts.append("places.addressComponents")
+        if any(k in selected_keys for k in ('phone', 'phone_number', 'alternate_phone')):
             mask_parts.append("places.nationalPhoneNumber")
             mask_parts.append("places.internationalPhoneNumber")
         if 'website' in selected_keys:
             mask_parts.append("places.websiteUri")
-        if 'rating' in selected_keys:
+        if any(k in selected_keys for k in ('rating', 'google_rating')):
             mask_parts.append("places.rating")
-        if 'review_count' in selected_keys:
+        if any(k in selected_keys for k in ('review_count', 'total_reviews')):
             mask_parts.append("places.userRatingCount")
-        if include_photos or selected_keys.intersection({'image_1_url', 'image_2_url', 'image_3_url', 'image_count'}):
+        if any(k in selected_keys for k in ('google_maps_url', 'source_url')):
+            mask_parts.append("places.googleMapsUri")
+        if any(k in selected_keys for k in ('latitude', 'longitude')):
+            mask_parts.append("places.location")
+        if 'business_status' in selected_keys:
+            mask_parts.append("places.businessStatus")
+        if include_photos or selected_keys.intersection({'image_url', 'image_1_url', 'image_2_url', 'image_3_url', 'image_count'}):
             mask_parts.append("places.photos")
 
         return ",".join(mask_parts)
@@ -434,22 +444,63 @@ class GooglePlacesConnector(BaseCollector):
                 rating = float(place.get('rating', 0.0) or 0.0)
                 review_count = int(place.get('userRatingCount') or place.get('user_ratings_total') or 0)
 
-                # City heuristics from location or address
-                city = location.split(',')[0].strip()
+                # Extract structured address components when provided by Google Places (never invent)
+                comp_city = ''
+                comp_district = ''
+                comp_state = ''
+                comp_pincode = ''
+                for comp in (place.get('addressComponents') or []):
+                    if not isinstance(comp, dict):
+                        continue
+                    types = comp.get('types') or []
+                    long_text = (comp.get('longText') or comp.get('shortText') or '').strip()
+                    if not long_text:
+                        continue
+                    if 'locality' in types and not comp_city:
+                        comp_city = long_text
+                    elif 'administrative_area_level_3' in types and not comp_district:
+                        comp_district = long_text
+                    elif 'administrative_area_level_2' in types and not comp_district:
+                        comp_district = long_text
+                    elif 'administrative_area_level_1' in types and not comp_state:
+                        comp_state = long_text
+                    elif 'postal_code' in types and not comp_pincode:
+                        comp_pincode = long_text
+
+                city = comp_city or location.split(',')[0].strip()
+                state = comp_state or "Andhra Pradesh"
+
+                loc_obj = place.get('location') or {}
+                latitude = loc_obj.get('latitude') if isinstance(loc_obj, dict) else None
+                longitude = loc_obj.get('longitude') if isinstance(loc_obj, dict) else None
+                business_status = (place.get('businessStatus') or '').strip()
+                google_maps_url = (place.get('googleMapsUri') or '').strip() or (
+                    f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else ""
+                )
 
                 record = {
                     "place_id": place_id,
                     "business_name": business_name,
                     "category": category,
                     "phone": phone,
+                    "phone_number": phone,
                     "address": address,
+                    "full_address": address,
                     "city": city,
-                    "state": "Andhra Pradesh",
+                    "district": comp_district,
+                    "state": state,
+                    "pincode": comp_pincode,
                     "rating": rating,
+                    "google_rating": rating if rating else "",
                     "review_count": review_count,
+                    "total_reviews": review_count if review_count else "",
                     "website": website,
+                    "google_maps_url": google_maps_url,
+                    "latitude": latitude if latitude is not None else "",
+                    "longitude": longitude if longitude is not None else "",
+                    "business_status": business_status,
                     "source": self.get_source_name(),
-                    "source_url": f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else "",
+                    "source_url": google_maps_url,
                     "photos": place.get('photos') or [],
                 }
 

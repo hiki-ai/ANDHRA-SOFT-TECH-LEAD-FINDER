@@ -35,7 +35,7 @@ import { useToast } from '../context/ToastContext';
 import { collectionService } from '../services/collectionService';
 import { exportService } from '../services/exportService';
 import { vendorService } from '../services/vendorService';
-import { buildFurnitureLeadsColumns, validateAndNormalizeColumns } from '../utils/tableSchema';
+import { buildRequiredDataColumns, resolveVendorFieldValue } from '../utils/tableSchema';
 
 export function CollectionDetails() {
   const { id } = useParams();
@@ -114,8 +114,8 @@ export function CollectionDetails() {
     if (job?.preset_columns && Array.isArray(job.preset_columns) && job.preset_columns.length > 0) {
       return job.preset_columns.filter((c) => c && c.is_enabled !== false);
     }
-    // Fallback to standard 5 furniture leads columns
-    return buildFurnitureLeadsColumns().filter((c) => c.is_enabled);
+    // Fallback to standard 18 Required Data columns
+    return buildRequiredDataColumns().filter((c) => c.is_enabled);
   }, [job]);
 
   const handlePauseToggle = async () => {
@@ -200,23 +200,7 @@ export function CollectionDetails() {
     (job.source === 'google_places' ? 'Google Maps / Google Places API' : (job.source || 'Google Maps / Google Places API'));
 
   // Safely get cell value from record
-  const getCellValue = (vendor, col) => {
-    if (!vendor || typeof vendor !== 'object') return '—';
-    const key = col.key || col.name;
-    let val = vendor[key];
-    if (val === undefined || val === null || val === '') {
-      if (vendor.custom_fields && typeof vendor.custom_fields === 'object') {
-        val = vendor.custom_fields[key];
-      }
-    }
-    if ((val === undefined || val === null || val === '') && key === 'source_id') {
-      val = vendor.place_id;
-    }
-    if ((val === undefined || val === null || val === '') && key === 'place_id') {
-      val = vendor.source_id;
-    }
-    return val !== undefined && val !== null && val !== '' ? val : '—';
-  };
+  const getCellValue = (vendor, col) => resolveVendorFieldValue(vendor, col);
 
   return (
     <div className="space-y-6">
@@ -247,7 +231,7 @@ export function CollectionDetails() {
               Started: <span className="font-medium text-surface-700">{formatDate(job.started_at)}</span> • ID:{' '}
               <span className="font-mono text-surface-700">{job.id}</span> • Preset:{' '}
               <span className="font-semibold text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100">
-                {job.preset_name || 'Furniture Leads'}
+                {job.preset_name || 'Required Data'}
               </span>
             </p>
           </div>
@@ -413,7 +397,7 @@ export function CollectionDetails() {
             <h3 className="text-xs font-bold text-surface-700 uppercase tracking-wider mb-2 flex items-center justify-between">
               <span>Configured Table Schema (Export Order)</span>
               <span className="text-[11px] font-semibold text-brand-600 bg-brand-50 px-2 py-0.5 rounded-full border border-brand-200">
-                {job.preset_name || 'Furniture Leads'}
+                {job.preset_name || 'Required Data'}
               </span>
             </h3>
             <div className="p-3 bg-surface-50 rounded-xl border border-surface-200/80">
@@ -583,7 +567,7 @@ export function CollectionDetails() {
                               <span className="truncate">{val}</span>
                               <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                             </a>
-                          ) : col.key === 'rating' && val !== '—' ? (
+                          ) : (col.key === 'rating' || col.key === 'google_rating') && val !== '—' ? (
                             <div className="flex items-center gap-1 text-surface-800">
                               <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                               <span className="font-semibold">{val}</span>

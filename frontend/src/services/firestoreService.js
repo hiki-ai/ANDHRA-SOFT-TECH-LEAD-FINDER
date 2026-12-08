@@ -28,7 +28,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
-import { CANONICAL_FURNITURE_PRESET, DEFAULT_COLUMNS } from '../utils/tableSchema';
+import { CANONICAL_REQUIRED_DATA_PRESET, DEFAULT_COLUMNS } from '../utils/tableSchema';
 
 // Collection Names
 export const COLLECTIONS = {
@@ -250,31 +250,35 @@ export const firestoreService = {
         items.push({ id: d.id, ...data });
       });
 
-      // If Firestore tablePresets is completely empty, idempotently seed canonical furniture leads
-      if (items.length === 0) {
+      // Seed canonical Required Data preset if missing, and omit legacy Furniture Leads system preset
+      const filteredItems = items.filter(
+        (p) => !(p.id === 'preset_furniture_leads' && (p.is_system !== false || p.name === 'Furniture Leads'))
+      );
+
+      if (!filteredItems.some((p) => p.id === CANONICAL_REQUIRED_DATA_PRESET.id)) {
         try {
           const defaultPreset = {
-            ...CANONICAL_FURNITURE_PRESET,
+            ...CANONICAL_REQUIRED_DATA_PRESET,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
           const docRef = doc(db, COLLECTIONS.TABLE_PRESETS, defaultPreset.id);
           await setDoc(docRef, defaultPreset, { merge: true });
-          items.push(defaultPreset);
+          filteredItems.unshift(defaultPreset);
         } catch (seedErr) {
           console.warn('[Firestore] Could not seed default preset:', seedErr.message);
         }
       }
 
       // Sort system/default first, then by name
-      items.sort((a, b) => {
+      filteredItems.sort((a, b) => {
         const aDef = a.is_default ? 0 : 1;
         const bDef = b.is_default ? 0 : 1;
         if (aDef !== bDef) return aDef - bDef;
         return (a.name || '').localeCompare(b.name || '');
       });
 
-      return items;
+      return filteredItems;
     } catch (error) {
       console.warn('[Firestore] getTablePresets notice:', error.message);
       return [];

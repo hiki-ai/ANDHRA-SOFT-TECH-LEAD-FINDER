@@ -33,7 +33,19 @@ SOURCE_FIELD_CAPABILITIES: Dict[str, Dict[str, Dict[str, Any]]] = {
             "availability": "full",
             "description": "Retrieved from national or international phone number attributes.",
         },
+        "phone_number": {
+            "supported": True,
+            "source_field": "places.nationalPhoneNumber / places.internationalPhoneNumber",
+            "availability": "full",
+            "description": "Retrieved from national or international phone number attributes.",
+        },
         "address": {
+            "supported": True,
+            "source_field": "places.formattedAddress",
+            "availability": "full",
+            "description": "Complete formatted street address from Google Places Platform.",
+        },
+        "full_address": {
             "supported": True,
             "source_field": "places.formattedAddress",
             "availability": "full",
@@ -41,15 +53,27 @@ SOURCE_FIELD_CAPABILITIES: Dict[str, Dict[str, Dict[str, Any]]] = {
         },
         "city": {
             "supported": True,
-            "source_field": "derived from target location / formattedAddress",
+            "source_field": "places.addressComponents (locality) / target location",
             "availability": "derived",
-            "description": "Parsed from target geographic query or address locality.",
+            "description": "Parsed from Google address components or target geographic query.",
+        },
+        "district": {
+            "supported": True,
+            "source_field": "places.addressComponents (administrative_area_level_2/3)",
+            "availability": "derived",
+            "description": "Extracted from Google address components when available; otherwise left blank.",
         },
         "state": {
             "supported": True,
-            "source_field": "derived from target location / formattedAddress",
+            "source_field": "places.addressComponents (administrative_area_level_1) / target location",
             "availability": "derived",
             "description": "Derived from administrative area level 1 or target state.",
+        },
+        "pincode": {
+            "supported": True,
+            "source_field": "places.addressComponents (postal_code)",
+            "availability": "derived",
+            "description": "Extracted from Google address components when available; otherwise left blank.",
         },
         "website": {
             "supported": True,
@@ -63,11 +87,53 @@ SOURCE_FIELD_CAPABILITIES: Dict[str, Dict[str, Dict[str, Any]]] = {
             "availability": "full",
             "description": "Average user rating score (0.0 to 5.0).",
         },
+        "google_rating": {
+            "supported": True,
+            "source_field": "places.rating",
+            "availability": "full",
+            "description": "Average Google user rating score (0.0 to 5.0).",
+        },
         "review_count": {
             "supported": True,
             "source_field": "places.userRatingCount",
             "availability": "full",
             "description": "Total count of public reviews on Google Maps.",
+        },
+        "total_reviews": {
+            "supported": True,
+            "source_field": "places.userRatingCount",
+            "availability": "full",
+            "description": "Total count of public reviews on Google Maps.",
+        },
+        "google_maps_url": {
+            "supported": True,
+            "source_field": "places.googleMapsUri",
+            "availability": "full",
+            "description": "Official Google Maps listing URL.",
+        },
+        "latitude": {
+            "supported": True,
+            "source_field": "places.location.latitude",
+            "availability": "full",
+            "description": "Geographic latitude coordinate from Google Places.",
+        },
+        "longitude": {
+            "supported": True,
+            "source_field": "places.location.longitude",
+            "availability": "full",
+            "description": "Geographic longitude coordinate from Google Places.",
+        },
+        "business_status": {
+            "supported": True,
+            "source_field": "places.businessStatus",
+            "availability": "full",
+            "description": "Operational business status from Google Places.",
+        },
+        "image_url": {
+            "supported": True,
+            "source_field": "places.photos -> Places Photo Media API photoUri",
+            "availability": "derived",
+            "description": "Resolved from the primary available Google Places photo reference.",
         },
         "image_1_url": {
             "supported": True,
@@ -148,23 +214,11 @@ SOURCE_FIELD_CAPABILITIES: Dict[str, Dict[str, Dict[str, Any]]] = {
             "availability": "unavailable",
             "reason": "Google Places API yields a single primary phone number.",
         },
-        "pincode": {
-            "supported": False,
-            "source_field": None,
-            "availability": "partial",
-            "reason": "Pincode is embedded in formattedAddress string and not provided as an isolated field.",
-        },
         "area": {
             "supported": False,
             "source_field": None,
             "availability": "partial",
             "reason": "Neighborhood/Area is embedded in formattedAddress and not separated.",
-        },
-        "district": {
-            "supported": False,
-            "source_field": None,
-            "availability": "partial",
-            "reason": "District name is not broken out by Google Places text search.",
         },
         "subcategory": {
             "supported": False,

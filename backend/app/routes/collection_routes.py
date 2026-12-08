@@ -86,7 +86,7 @@ def create_collection():
     location = payload.get('location')
     target_count = int(payload.get('target_count', 1000))
     source = (payload.get('source') or 'google_places').strip().lower()
-    preset_id = (payload.get('preset_id') or 'preset_furniture_leads').strip()
+    preset_id = (payload.get('preset_id') or 'preset_required_data').strip()
 
     if not category or not location:
         return jsonify({"success": False, "error": {"code": "VALIDATION_ERROR", "message": "Category and location are required"}}), 400
@@ -150,21 +150,35 @@ def create_collection():
     now_iso = datetime.now(timezone.utc).isoformat()
 
     # Resolve preset schema and snapshot
-    from ..models.table_preset import INITIAL_PRESETS, build_furniture_leads_columns
+    from ..models.table_preset import INITIAL_PRESETS, build_required_data_columns
     preset_doc = db.collection('tablePresets').document(preset_id).get()
     preset_data = preset_doc.to_dict() if preset_doc and getattr(preset_doc, 'exists', True) else None
 
     if not preset_data:
-        # Match against initial presets or fallback to Furniture Leads
-        matched = next((p for p in INITIAL_PRESETS if p['id'] == preset_id), None)
+        # Match against initial presets or fallback to Required Data (preserving legacy alias)
+        lookup_id = 'preset_required_data' if preset_id == 'preset_furniture_leads' else preset_id
+        matched = next((p for p in INITIAL_PRESETS if p['id'] == lookup_id), None)
         preset_data = matched or INITIAL_PRESETS[0]
         preset_id = preset_data['id']
 
-    preset_name = preset_data.get('name', 'Furniture Leads')
+    preset_name = preset_data.get('name', 'Required Data')
     # Use client provided column snapshot if valid, otherwise derive enabled columns from preset
-    preset_columns = payload.get('preset_columns')
-    if not preset_columns or not isinstance(preset_columns, list):
-        preset_columns = [c for c in preset_data.get('columns', []) if c.get('is_enabled', True)]
+    raw_preset_columns = payload.get('preset_columns')
+    preset_columns = []
+    if isinstance(raw_preset_columns, list) and len(raw_preset_columns) > 0:
+        seen_col_keys = set()
+        for col in raw_preset_columns:
+            if not isinstance(col, dict):
+                continue
+            col_key = str(col.get('key') or col.get('name') or '').strip()
+            if not col_key or col_key in seen_col_keys:
+                continue
+            if not col.get('is_enabled', True):
+                continue
+            seen_col_keys.add(col_key)
+            preset_columns.append(dict(col))
+    if not preset_columns:
+        preset_columns = [c for c in preset_data.get('columns', build_required_data_columns()) if c.get('is_enabled', True)]
 
     # Resolve connector and check availability
     import sys

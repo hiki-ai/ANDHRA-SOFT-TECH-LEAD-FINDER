@@ -38,8 +38,8 @@ import { presetService } from '../services/presetService';
 import { cn } from '../utils/cn';
 import {
   DEFAULT_COLUMNS,
-  CANONICAL_FURNITURE_PRESET,
-  buildFurnitureLeadsColumns,
+  CANONICAL_REQUIRED_DATA_PRESET,
+  buildRequiredDataColumns,
   validateAndNormalizeColumns,
   validateAndNormalizePreset,
   isFieldSupportedBySource,
@@ -184,20 +184,20 @@ export function TableEditor() {
         validateAndNormalizePreset(p, res?.default_columns || DEFAULT_COLUMNS)
       );
 
-      // If no presets returned from server, provide canonical Furniture Leads preset as safe default
+      // If no presets returned from server, provide canonical Required Data preset as safe default
       const finalPresets =
         normalizedPresets.length > 0
           ? normalizedPresets
-          : [validateAndNormalizePreset(CANONICAL_FURNITURE_PRESET)];
+          : [validateAndNormalizePreset(CANONICAL_REQUIRED_DATA_PRESET)];
       setPresets(finalPresets);
 
-      // Determine active preset (preferred, or Furniture Leads, or first)
+      // Determine active preset (preferred, or Required Data, or first)
       let targetId = preferredPresetId;
       if (!targetId || !finalPresets.some((p) => p.id === targetId)) {
-        const furn = finalPresets.find(
-          (p) => p.id === 'preset_furniture_leads' || p.name === 'Furniture Leads'
+        const defaultPreset = finalPresets.find(
+          (p) => p.id === 'preset_required_data' || p.name === 'Required Data' || p.is_default
         );
-        targetId = furn ? furn.id : (finalPresets[0]?.id || '');
+        targetId = defaultPreset ? defaultPreset.id : (finalPresets[0]?.id || '');
       }
 
       setActivePresetId(targetId);
@@ -214,7 +214,7 @@ export function TableEditor() {
       setLoadError(errorMsg);
       toast.error(errorMsg);
       // Safe fallback: populate standard columns & active preset so view and save never break
-      const fallbackPreset = validateAndNormalizePreset(CANONICAL_FURNITURE_PRESET);
+      const fallbackPreset = validateAndNormalizePreset(CANONICAL_REQUIRED_DATA_PRESET);
       setPresets([fallbackPreset]);
       setActivePresetId(fallbackPreset.id);
       setColumns(JSON.parse(JSON.stringify(fallbackPreset.columns)));
@@ -481,7 +481,7 @@ export function TableEditor() {
   const handleSave = async () => {
     let targetPresetId = activePresetId;
     if (!targetPresetId) {
-      targetPresetId = presets[0]?.id || 'preset_furniture_leads';
+      targetPresetId = presets[0]?.id || 'preset_required_data';
       setActivePresetId(targetPresetId);
     }
 
@@ -587,7 +587,7 @@ export function TableEditor() {
       await presetService.deletePreset(activePresetId, force);
       toast.success(`Preset '${activePreset?.name}' deleted.`);
       setShowDeletePresetConfirm(false);
-      loadPresets('preset_furniture_leads');
+      loadPresets('preset_required_data');
     } catch (err) {
       if (err?.response?.status === 409 || err?.in_use) {
         if (
@@ -607,7 +607,7 @@ export function TableEditor() {
   const handleResetDefaults = async () => {
     if (
       !window.confirm(
-        'Reset default system presets (including Furniture Leads)? This restores standard initial column configurations.'
+        'Reset default system presets (including Required Data)? This restores standard initial column configurations.'
       )
     ) {
       return;
@@ -615,7 +615,7 @@ export function TableEditor() {
     try {
       await presetService.resetDefaults();
       toast.success('System presets re-initialized to factory defaults.');
-      loadPresets('preset_furniture_leads');
+      loadPresets('preset_required_data');
     } catch (err) {
       toast.error(err?.message || 'Failed to reset default presets.');
     }

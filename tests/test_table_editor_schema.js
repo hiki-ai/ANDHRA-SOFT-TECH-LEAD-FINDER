@@ -10,15 +10,16 @@
  * 2. Missing schema handling (null, undefined, non-array inputs) providing safe defaults.
  * 3. Incomplete preset configuration (missing keys, labels, duplicates, bad types).
  * 4. Complete immunity to TypeError: "Cannot use 'in' operator to search for 'business_name' in undefined".
- * 5. Exact compatibility of 'Furniture Leads' preset with Firestore structures.
+ * 5. Exact compatibility of 'Required Data' preset with Firestore structures.
  * ==============================================================================
  */
 
 import assert from 'node:assert';
 import {
   DEFAULT_COLUMNS,
-  CANONICAL_FURNITURE_PRESET,
-  buildFurnitureLeadsColumns,
+  REQUIRED_DATA_COLUMN_KEYS,
+  CANONICAL_REQUIRED_DATA_PRESET,
+  buildRequiredDataColumns,
   validateAndNormalizeColumns,
   validateAndNormalizePreset,
   isFieldSupportedBySource,
@@ -66,7 +67,7 @@ const validColumns = [
 ];
 
 const normalizedValid = validateAndNormalizeColumns(validColumns);
-assert.strictEqual(normalizedValid.length, 7, 'Should retain valid columns and append optional image fields');
+assert.strictEqual(normalizedValid.length, 6, 'Should retain valid columns and append optional image fields');
 assert.strictEqual(normalizedValid[0].key, 'business_name');
 assert.strictEqual(normalizedValid[0].is_required, true, 'Business Name must always be required');
 assert.strictEqual(normalizedValid[2].key, 'gst_number');
@@ -74,7 +75,7 @@ assert.strictEqual(normalizedValid[2].is_custom, true, 'Custom flag must be pres
 assert.strictEqual(normalizedValid[2].position, 2);
 assert.deepStrictEqual(
   normalizedValid.slice(3).map((col) => col.key),
-  ['image_1_url', 'image_2_url', 'image_3_url', 'image_count']
+  ['image_2_url', 'image_3_url', 'image_count']
 );
 assert.ok(normalizedValid.slice(3).every((col) => !col.is_enabled && !col.is_required));
 console.log('[PASS] 1. Valid column schema normalized with intact attributes and custom fields');
@@ -144,8 +145,8 @@ assert.strictEqual(normalizedMalformed[2].key, 'phone_1', 'Deduplicates identica
 
 // Completely null preset
 const fromNullPreset = validateAndNormalizePreset(null);
-assert.strictEqual(fromNullPreset.id, 'preset_furniture_leads');
-assert.strictEqual(fromNullPreset.name, 'Furniture Leads');
+assert.strictEqual(fromNullPreset.id, 'preset_required_data');
+assert.strictEqual(fromNullPreset.name, 'Required Data');
 
 console.log('[PASS] 3. Incomplete preset and malformed column definitions safely normalized');
 
@@ -226,39 +227,58 @@ assert.strictEqual(emailInfo.reason, 'No email provided by Google Places API');
 console.log('[PASS] 4. isFieldSupportedBySource completely immune to TypeError: Cannot use "in" operator in undefined');
 
 // ------------------------------------------------------------------------------
-// Test Group 5: Furniture Leads Preset Compatibility with Firestore
+// Test Group 5: Required Data Preset Compatibility with Firestore
 // ------------------------------------------------------------------------------
-console.log('\n--- Group 5: Furniture Leads Preset Compatibility ---');
+console.log('\n--- Group 5: Required Data Preset Compatibility ---');
 
-const furnCols = buildFurnitureLeadsColumns();
-const enabledFurnitureCols = furnCols.filter((c) => c.is_enabled);
-const expectedEnabledKeys = ['business_name', 'category', 'phone', 'address', 'website'];
+const reqCols = buildRequiredDataColumns();
+const enabledRequiredCols = reqCols.filter((c) => c.is_enabled);
+const expectedEnabledKeys = [
+  'business_name',
+  'category',
+  'phone_number',
+  'alternate_phone',
+  'email',
+  'website',
+  'full_address',
+  'city',
+  'district',
+  'state',
+  'pincode',
+  'google_rating',
+  'total_reviews',
+  'google_maps_url',
+  'latitude',
+  'longitude',
+  'business_status',
+  'image_url',
+];
 
 assert.strictEqual(
-  enabledFurnitureCols.length,
-  5,
-  "Furniture Leads must have exactly 5 enabled columns"
+  enabledRequiredCols.length,
+  18,
+  'Required Data must have exactly 18 enabled columns'
 );
 assert.deepStrictEqual(
-  enabledFurnitureCols.map((c) => c.key),
+  enabledRequiredCols.map((c) => c.key),
   expectedEnabledKeys,
-  "Enabled columns must match exact sequence: ['business_name', 'category', 'phone', 'address', 'website']"
+  'Enabled columns must match exact 18-column Required Data sequence'
 );
 
 // Check that only business_name is required
-assert.strictEqual(furnCols.find((c) => c.key === 'business_name').is_required, true);
-assert.strictEqual(furnCols.find((c) => c.key === 'phone').is_required, false);
+assert.strictEqual(reqCols.find((c) => c.key === 'business_name').is_required, true);
+assert.strictEqual(reqCols.find((c) => c.key === 'phone_number').is_required, false);
 
-// Check total columns count (5 enabled + 15 disabled = 20)
-assert.strictEqual(furnCols.length, 20);
+// Check total columns count (18 enabled + 9 disabled = 27)
+assert.strictEqual(reqCols.length, 27);
 
 // Check Canonical preset structure
-assert.strictEqual(CANONICAL_FURNITURE_PRESET.id, 'preset_furniture_leads');
-assert.strictEqual(CANONICAL_FURNITURE_PRESET.is_system, true);
-assert.strictEqual(CANONICAL_FURNITURE_PRESET.is_default, true);
-assert.deepStrictEqual(CANONICAL_FURNITURE_PRESET.enabled_columns, expectedEnabledKeys);
+assert.strictEqual(CANONICAL_REQUIRED_DATA_PRESET.id, 'preset_required_data');
+assert.strictEqual(CANONICAL_REQUIRED_DATA_PRESET.is_system, true);
+assert.strictEqual(CANONICAL_REQUIRED_DATA_PRESET.is_default, true);
+assert.deepStrictEqual(CANONICAL_REQUIRED_DATA_PRESET.enabled_columns, expectedEnabledKeys);
 
-console.log('[PASS] 5. Furniture Leads preset matches Cloud Firestore schema specifications perfectly');
+console.log('[PASS] 5. Required Data preset matches Cloud Firestore schema specifications perfectly');
 
 console.log('\n' + '='.repeat(75));
 console.log('ALL TABLE EDITOR SCHEMA REGRESSION TESTS PASSED (100% SUCCESS)');

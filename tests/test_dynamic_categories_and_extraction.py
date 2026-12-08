@@ -152,8 +152,8 @@ class TestDynamicCategoriesAndExtraction(unittest.TestCase):
         worker = CollectionWorker(db=self.db)
         worker.source_manager.get_connector = lambda s: MockConnector()
 
-        # Job 1: Furniture Leads preset (Business Name, Category, Phone, Address, Website enabled; Rating/Reviews/Email disabled)
-        furniture_cols = [
+        # Job 1: Required Data preset (Business Name, Category, Phone Number, Full Address, Website enabled; Rating/Reviews/Email omitted)
+        selected_cols = [
             {"key": "business_name", "label": "Business Name", "is_enabled": True},
             {"key": "category", "label": "Category", "is_enabled": True},
             {"key": "phone", "label": "Phone", "is_enabled": True},
@@ -168,8 +168,8 @@ class TestDynamicCategoriesAndExtraction(unittest.TestCase):
             location="Rajahmundry",
             target_count=1,
             source="google_places",
-            preset_id="preset_furniture_leads",
-            preset_columns=furniture_cols
+            preset_id="preset_required_data",
+            preset_columns=selected_cols
         )
 
         # Retrieve saved vendor from Firestore
@@ -196,7 +196,7 @@ class TestDynamicCategoriesAndExtraction(unittest.TestCase):
 
         # Verify essential internal system metadata is preserved
         self.assertEqual(doc['collection_id'], job_id)
-        self.assertEqual(doc['preset_id'], "preset_furniture_leads")
+        self.assertEqual(doc['preset_id'], "preset_required_data")
         self.assertEqual(doc['status'], "valid")
         self.assertIn("dedupe_key", doc)
         self.assertIn("data_quality_score", doc)
@@ -207,7 +207,7 @@ class TestDynamicCategoriesAndExtraction(unittest.TestCase):
         """5. Export Excel produces exact configured columns and headers, and handles empty sets safely."""
         # Test A: Export with selected preset columns
         export_payload = {
-            "preset_id": "preset_furniture_leads",
+            "preset_id": "preset_required_data",
             "format": "xlsx"
         }
         res = self.client.post('/api/v1/exports', headers=self.auth_headers, json=export_payload)
@@ -222,13 +222,13 @@ class TestDynamicCategoriesAndExtraction(unittest.TestCase):
 
         # Read into pandas to verify exact headers and structure
         df = pd.read_excel(io.BytesIO(res_dl.data), sheet_name='Vendors')
-        expected_cols = ['Business Name', 'Category', 'Phone', 'Address', 'Website']
+        expected_cols = ['Business Name', 'Category', 'Phone Number', 'Alternate Phone', 'Email']
         self.assertEqual(list(df.columns[:5]), expected_cols)
         print("[PASS] Test 5a: Excel export contains exact configured headers in sequence.")
 
         # Test B: Export with non-matching filter (0 matching records)
         res_empty = self.client.post('/api/v1/exports', headers=self.auth_headers, json={
-            "preset_id": "preset_furniture_leads",
+            "preset_id": "preset_required_data",
             "category": "NonExistentCategory999",
             "format": "xlsx"
         })

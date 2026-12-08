@@ -34,7 +34,7 @@ import { vendorService } from '../services/vendorService';
 import { exportService } from '../services/exportService';
 import { presetService } from '../services/presetService';
 import { categoryService, MASTER_CATEGORIES } from '../services/categoryService';
-import { validateAndNormalizePreset, buildFurnitureLeadsColumns } from '../utils/tableSchema';
+import { validateAndNormalizePreset, buildRequiredDataColumns, resolveVendorFieldValue } from '../utils/tableSchema';
 
 export function Vendors() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -49,7 +49,7 @@ export function Vendors() {
 
   // Dynamic Presets & Columns state
   const [presets, setPresets] = useState([]);
-  const [selectedPresetId, setSelectedPresetId] = useState(presetParam || 'preset_furniture_leads');
+  const [selectedPresetId, setSelectedPresetId] = useState(presetParam || 'preset_required_data');
   const [categoriesList, setCategoriesList] = useState(MASTER_CATEGORIES);
 
   // Preset Export Modal states
@@ -78,9 +78,11 @@ export function Vendors() {
         if (presetParam && normalized.some((p) => p.id === presetParam)) {
           setSelectedPresetId(presetParam);
         } else {
-          const furn = normalized.find((p) => p.id === 'preset_furniture_leads' || p.name === 'Furniture Leads');
-          if (furn) {
-            setSelectedPresetId(furn.id);
+          const defPreset = normalized.find(
+            (p) => p.id === 'preset_required_data' || p.name === 'Required Data' || p.is_default
+          );
+          if (defPreset) {
+            setSelectedPresetId(defPreset.id);
           } else if (normalized.length > 0) {
             setSelectedPresetId(normalized[0].id);
           }
@@ -194,27 +196,11 @@ export function Vendors() {
     if (activePreset?.columns && Array.isArray(activePreset.columns) && activePreset.columns.length > 0) {
       return activePreset.columns.filter((c) => c && c.is_enabled);
     }
-    return buildFurnitureLeadsColumns().filter((c) => c.is_enabled);
+    return buildRequiredDataColumns().filter((c) => c.is_enabled);
   }, [activePreset]);
 
   // Safe cell value extractor completely avoiding "Cannot use 'in' operator" errors
-  const getCellValue = (vendor, col) => {
-    if (!vendor || typeof vendor !== 'object') return '—';
-    const key = col.key || col.name;
-    let val = vendor[key];
-    if (val === undefined || val === null || val === '') {
-      if (vendor.custom_fields && typeof vendor.custom_fields === 'object') {
-        val = vendor.custom_fields[key];
-      }
-    }
-    if ((val === undefined || val === null || val === '') && key === 'source_id') {
-      val = vendor.place_id;
-    }
-    if ((val === undefined || val === null || val === '') && key === 'place_id') {
-      val = vendor.source_id;
-    }
-    return val !== undefined && val !== null && val !== '' ? val : '—';
-  };
+  const getCellValue = (vendor, col) => resolveVendorFieldValue(vendor, col);
 
   const startRecord = pagination.total > 0 ? (pagination.page - 1) * pagination.limit + 1 : 0;
   const endRecord = pagination.total > 0 ? Math.min(pagination.page * pagination.limit, pagination.total) : 0;

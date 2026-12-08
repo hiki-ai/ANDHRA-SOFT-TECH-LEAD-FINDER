@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Modal } from '../common/Modal';
 import { SearchableSelect } from '../common/SearchableSelect';
 import { Select } from '../common/Select';
@@ -8,7 +8,6 @@ import { Button } from '../common/Button';
 import { useToast } from '../../context/ToastContext';
 import {
   Play,
-  Sparkles,
   ShieldAlert,
   AlertTriangle,
   AlertCircle,
@@ -16,13 +15,21 @@ import {
   Lock,
   TableProperties,
   ExternalLink,
-  Layers,
 } from 'lucide-react';
 import { collectionService } from '../../services/collectionService';
 import { sourceService } from '../../services/sourceService';
 import { presetService } from '../../services/presetService';
+import { columnService } from '../../services/columnService';
 import { categoryService, MASTER_CATEGORIES } from '../../services/categoryService';
-import { validateAndNormalizePreset, isFieldSupportedBySource } from '../../utils/tableSchema';
+import {
+  CANONICAL_REQUIRED_DATA_PRESET,
+  buildRequiredDataColumns,
+  validateAndNormalizePreset,
+  isFieldSupportedBySource,
+} from '../../utils/tableSchema';
+import { CollectionColumnSelector } from '../collections/CollectionColumnSelector';
+
+const DRAFT_STORAGE_KEY = 'ast_collection_modal_draft_v1';
 
 const LOCATIONS = [
   'Rajahmundry, Andhra Pradesh',
@@ -43,17 +50,63 @@ const SOURCE_OPTIONS = [
   { value: 'magicpin', label: 'Magicpin (Merchant Partner License Required)' },
 ];
 
+function loadSavedDraft() {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function saveDraft(draft) {
+  try {
+    sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function ensureMandatoryBusinessName(cols) {
+  const list = Array.isArray(cols) ? cols.filter((c) => c && c.key) : [];
+  if (list.some((c) => c.key === 'business_name')) {
+    return list.map((c, idx) => ({
+      ...c,
+      position: idx,
+      is_enabled: true,
+      is_required: c.key === 'business_name' ? true : Boolean(c.is_required),
+    }));
+  }
+  const businessNameCol = buildRequiredDataColumns().find((c) => c.key === 'business_name');
+  return [
+    { ...businessNameCol, position: 0, is_enabled: true, is_required: true },
+    ...list.map((c, idx) => ({ ...c, position: idx + 1, is_enabled: true })),
+  ];
+}
+
 export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
-  const [category, setCategory] = useState('');
+  const initialDraft = useMemo(() => loadSavedDraft(), []);
+
+  const [category, setCategory] = useState(initialDraft.category || '');
   const [categoriesList, setCategoriesList] = useState(MASTER_CATEGORIES);
-  const [location, setLocation] = useState('');
-  const [targetCount, setTargetCount] = useState('500');
-  const [source, setSource] = useState('google_places');
+  const [location, setLocation] = useState(initialDraft.location || '');
+  const [targetCount, setTargetCount] = useState(initialDraft.targetCount || '500');
+  const [source, setSource] = useState(initialDraft.source || 'google_places');
   const [sourcesStatus, setSourcesStatus] = useState({});
 
-  // Presets & schema configuration
-  const [presets, setPresets] = useState([]);
-  const [selectedPresetId, setSelectedPresetId] = useState('preset_furniture_leads');
+  // Presets & dynamic schema configuration
+  const [presets, setPresets] = useState([CANONICAL_REQUIRED_DATA_PRESET]);
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    initialDraft.selectedPresetId || 'preset_required_data'
+  );
+  const [selectedColumnsByPreset, setSelectedColumnsByPreset] = useState(
+    initialDraft.selectedColumnsByPreset || {}
+  );
+  const [customColumns, setCustomColumns] = useState([]);
   const [capabilities, setCapabilities] = useState({});
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -61,11 +114,22 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
   const toast = useToast();
   const navigate = useNavigate();
 
-  React.useEffect(() => {
+  // Persist draft across modal close/reopen and tab switches
+  useEffect(() => {
+    saveDraft({
+      selectedPresetId,
+      selectedColumnsByPreset,
+      category,
+      location,
+      targetCount,
+      source,
+    });
+  }, [selectedPresetId, selectedColumnsByPreset, category, location, targetCount, source]);
+
+  useEffect(() => {
     if (!isOpen) return;
     let isMounted = true;
 
-    // Load dynamic business categories
     categoryService.getCategories()
       .then((cats) => {
         if (isMounted && Array.isArray(cats) && cats.length > 0) {
@@ -76,7 +140,6 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
         console.warn('[QuickCollectionModal] Could not fetch categories:', err);
       });
 
-    // Load registered sources
     sourceService.getSources()
       .then((res) => {
         const list = res?.data || res;
@@ -90,22 +153,41 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
         console.warn('[QuickCollectionModal] Could not fetch sources:', err);
       });
 
-    // Load table presets
+    columnService.getColumns()
+      .then((cols) => {
+        if (isMounted && Array.isArray(cols)) {
+          setCustomColumns(cols);
+        }
+      })
+      .catch((err) => {
+        console.warn('[QuickCollectionModal] Could not fetch custom columns:', err);
+      });
+
     presetService.getPresets()
       .then((res) => {
         const list = res?.data || res || [];
         const caps = res?.source_capabilities || {};
         if (isMounted) {
-          const normalized = (Array.isArray(list) ? list : []).map((p) => validateAndNormalizePreset(p));
-          setPresets(normalized);
+          const normalized = (Array.isArray(list) ? list : [])
+            .filter((p) => !(p.id === 'preset_furniture_leads' && (p.is_system !== false || p.name === 'Furniture Leads')))
+            .map((p) => validateAndNormalizePreset(p));
+
+          const finalPresets = normalized.length > 0
+            ? normalized
+            : [validateAndNormalizePreset(CANONICAL_REQUIRED_DATA_PRESET)];
+
+          setPresets(finalPresets);
           setCapabilities(caps);
-          // Set initial preset to Furniture Leads if available
-          const furn = normalized.find((p) => p.id === 'preset_furniture_leads' || p.name === 'Furniture Leads');
-          if (furn) {
-            setSelectedPresetId(furn.id);
-          } else if (normalized.length > 0) {
-            setSelectedPresetId(normalized[0].id);
-          }
+
+          setSelectedPresetId((prevId) => {
+            if (prevId && finalPresets.some((p) => p.id === prevId)) {
+              return prevId;
+            }
+            const reqPreset = finalPresets.find(
+              (p) => p.id === 'preset_required_data' || p.name === 'Required Data' || p.is_default
+            );
+            return reqPreset ? reqPreset.id : finalPresets[0].id;
+          });
         }
       })
       .catch((err) => {
@@ -116,21 +198,64 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
   }, [isOpen]);
 
   // Selected preset resolution
-  const activePreset = React.useMemo(() => {
-    return presets.find((p) => p.id === selectedPresetId) || presets[0] || null;
+  const activePreset = useMemo(() => {
+    return (
+      presets.find((p) => p.id === selectedPresetId) ||
+      presets.find((p) => p.id === 'preset_required_data' || p.is_default) ||
+      presets[0] ||
+      CANONICAL_REQUIRED_DATA_PRESET
+    );
   }, [presets, selectedPresetId]);
 
-  const enabledColumns = React.useMemo(() => {
-    if (!activePreset || !activePreset.columns) return [];
-    return activePreset.columns.filter((c) => c.is_enabled);
+  const presetDefaultEnabled = useMemo(() => {
+    const cols = activePreset?.columns || buildRequiredDataColumns();
+    return ensureMandatoryBusinessName(cols.filter((c) => c.is_enabled));
   }, [activePreset]);
 
-  // Capability checks
-  const capabilityAudit = React.useMemo(() => {
+  const selectedColumns = useMemo(() => {
+    const override = selectedColumnsByPreset[activePreset?.id];
+    if (Array.isArray(override) && override.length > 0) {
+      return ensureMandatoryBusinessName(override);
+    }
+    return presetDefaultEnabled;
+  }, [selectedColumnsByPreset, activePreset, presetDefaultEnabled]);
+
+  const isColumnsCustomized = useMemo(() => {
+    const a = selectedColumns.map((c) => c.key).join(',');
+    const b = presetDefaultEnabled.map((c) => c.key).join(',');
+    return a !== b;
+  }, [selectedColumns, presetDefaultEnabled]);
+
+  const handleChangeSelectedColumns = (nextCols) => {
+    const sanitized = ensureMandatoryBusinessName(nextCols);
+    setSelectedColumnsByPreset((prev) => ({
+      ...prev,
+      [activePreset.id]: sanitized,
+    }));
+  };
+
+  const handleResetColumnsToPreset = () => {
+    setSelectedColumnsByPreset((prev) => {
+      const next = { ...prev };
+      delete next[activePreset.id];
+      return next;
+    });
+    toast.info(`Reset selected columns to '${activePreset.name}' defaults.`);
+  };
+
+  const handleCustomColumnCreated = (newCol) => {
+    setCustomColumns((prev) => {
+      if (prev.some((c) => c.key === newCol.key)) return prev;
+      return [...prev, newCol];
+    });
+  };
+
+  // Capability checks against the currently selected columns
+  const capabilityAudit = useMemo(() => {
     const blockingErrors = [];
     const warnings = [];
 
-    enabledColumns.forEach((col) => {
+    selectedColumns.forEach((col) => {
       const isSupported = isFieldSupportedBySource(capabilities, source, col);
 
       if (!isSupported) {
@@ -151,7 +276,7 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
       blockingErrors,
       warnings,
     };
-  }, [capabilities, source, enabledColumns]);
+  }, [capabilities, source, selectedColumns]);
 
   const validate = () => {
     const errs = {};
@@ -177,7 +302,6 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
     setIsSubmitting(true);
     const cleanCategory = category.trim();
     try {
-      // Persist custom category asynchronously to Firestore/backend
       categoryService.saveCategory(cleanCategory).catch((err) => {
         console.warn('[QuickCollectionModal] Category persistence notice:', err);
       });
@@ -187,8 +311,8 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
         location: location.trim(),
         target_count: parseInt(targetCount, 10),
         source,
-        preset_id: selectedPresetId,
-        preset_columns: enabledColumns,
+        preset_id: activePreset.id,
+        preset_columns: selectedColumns,
       });
 
       const newJob = res?.data || res;
@@ -207,18 +331,21 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
     }
   };
 
+  const selectedSourceLabel =
+    SOURCE_OPTIONS.find((s) => s.value === source)?.label.split(' (')[0] || source;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Start New Lead Collection"
-      subtitle="Configure category, geographic location, and target lead volume."
-      maxWidth="md"
+      subtitle="Configure preset fields, target category, geographic location, and collection volume."
+      maxWidth="lg"
     >
       <form onSubmit={handleStart} className="space-y-4">
-        {/* Table Preset Selector */}
+        {/* 1. Table Preset */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-semibold text-surface-700 tracking-wide uppercase">
               Table Preset
             </label>
@@ -237,41 +364,28 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
           </div>
           <Select
             placeholder="Select a table preset..."
-            value={selectedPresetId}
+            value={activePreset.id}
             onChange={(e) => setSelectedPresetId(e.target.value)}
             options={presets.map((p) => ({
               value: p.id,
               label: `${p.name}${p.is_default ? ' (Default)' : p.is_system ? ' (System)' : ''}`,
             }))}
-            helperText="Defines which columns will be collected and exported in the final spreadsheet."
+            helperText="Defines the default column schema for collection and Excel export."
           />
-
-          {/* Enabled Columns Preview Badges */}
-          {enabledColumns.length > 0 && (
-            <div className="p-2.5 bg-surface-50 rounded-xl border border-surface-200/80 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-surface-500 font-medium">
-                <span>Selected Columns ({enabledColumns.length}):</span>
-                <span className="text-[10px] text-brand-600 font-semibold">{activePreset?.name}</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                {enabledColumns.map((col, idx) => (
-                  <span
-                    key={col.key}
-                    className="inline-flex items-center gap-1 text-[11px] bg-white border border-surface-200 px-2 py-0.5 rounded-md text-surface-700 shadow-sm"
-                  >
-                    <span className="text-surface-400 font-mono text-[10px]">#{idx + 1}</span>
-                    <span className="font-medium">{col.label}</span>
-                    {col.is_required && (
-                      <span className="text-rose-500 font-bold" title="Required column">*</span>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Category input */}
+        {/* 2. Default Selected Columns + 3. ADD / SELECT MORE COLUMNS Dropdown */}
+        <CollectionColumnSelector
+          activePreset={activePreset}
+          selectedColumns={selectedColumns}
+          onChangeSelectedColumns={handleChangeSelectedColumns}
+          customColumns={customColumns}
+          onCustomColumnCreated={handleCustomColumnCreated}
+          onResetToPreset={handleResetColumnsToPreset}
+          isCustomized={isColumnsCustomized}
+        />
+
+        {/* 4. Business Category */}
         <SearchableSelect
           label="Business Category"
           placeholder="Select or enter category (e.g., Furniture, Hospitals, Dental Clinics)..."
@@ -285,7 +399,7 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
           helperText="Select a standard industry or enter any custom business category."
         />
 
-        {/* Location input */}
+        {/* 5. Location / Region */}
         <SearchableSelect
           label="Location / Region"
           placeholder="Select or enter city (e.g., Rajahmundry, Visakhapatnam)..."
@@ -299,32 +413,33 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
           helperText="Geographic boundary for vendor search."
         />
 
-        {/* Target Vendor Count */}
-        <Input
-          label="Target Number of Vendors"
-          type="number"
-          min="1"
-          max="50000"
-          value={targetCount}
-          onChange={(e) => {
-            setTargetCount(e.target.value);
-            if (errors.targetCount) setErrors((prev) => ({ ...prev, targetCount: null }));
-          }}
-          placeholder="e.g. 5000"
-          error={errors.targetCount}
-          helperText="Max 50,000 per single collection batch."
-        />
+        {/* 6. Target Number of Vendors & 7. Collection Data Source */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Input
+            label="Target Number of Vendors"
+            type="number"
+            min="1"
+            max="50000"
+            value={targetCount}
+            onChange={(e) => {
+              setTargetCount(e.target.value);
+              if (errors.targetCount) setErrors((prev) => ({ ...prev, targetCount: null }));
+            }}
+            placeholder="e.g. 500"
+            error={errors.targetCount}
+            helperText="Max 50,000 per single collection batch."
+          />
 
-        {/* Data Source Selector */}
-        <Select
-          label="Collection Data Source"
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-          options={SOURCE_OPTIONS}
-          helperText="Select authorized provider API connector."
-        />
+          <Select
+            label="Collection Data Source"
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            options={SOURCE_OPTIONS}
+            helperText="Select authorized provider API connector."
+          />
+        </div>
 
-        {/* Source Capability Warnings for Optional Columns */}
+        {/* 8. Cost, Policy & Extraction Capability Settings */}
         {capabilityAudit.warnings.length > 0 && (
           <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 flex items-start gap-2.5 text-xs text-amber-800">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -334,15 +449,17 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
                 {capabilityAudit.warnings.slice(0, 3).map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
+                {capabilityAudit.warnings.length > 3 && (
+                  <li>+{capabilityAudit.warnings.length - 3} more optional/custom fields will remain blank.</li>
+                )}
               </ul>
               <p className="text-[10px] text-amber-700 italic">
-                These fields are optional and will remain blank in the database and export.
+                Unavailable or custom fields are never fabricated and remain blank for manual enrichment.
               </p>
             </div>
           </div>
         )}
 
-        {/* Blocking Errors for Unsupported Required Columns */}
         {!capabilityAudit.isValid && (
           <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -360,7 +477,6 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
           </div>
         )}
 
-        {/* Dynamic Source Status Notice */}
         {(() => {
           const currentSourceInfo = sourcesStatus[source];
           const status = currentSourceInfo?.status || (source === 'google_places' ? 'not_configured' : 'authorization_required');
@@ -379,7 +495,7 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
               <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-200 flex items-start gap-2.5 text-xs text-indigo-800">
                 <Lock className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
-                  <strong>Authorization Required:</strong> {currentSourceInfo?.message || 'This source requires an official enterprise partnership agreement or licensed commercial feed. Unconfigured sources will be prevented from running without valid server credentials.'}
+                  <strong>Authorization Required:</strong> {currentSourceInfo?.message || 'This source requires an official enterprise partnership agreement or licensed commercial feed.'}
                 </p>
               </div>
             );
@@ -404,15 +520,47 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
           }
         })()}
 
-        {/* Permitted source compliance notice */}
         <div className="p-3 bg-surface-50 rounded-xl border border-surface-200/80 flex items-start gap-2.5 text-xs text-surface-600">
           <ShieldAlert className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            Data collection strictly routes through permitted connectors, respecting rate-limits, exponential backoff, and robots policies.
+            Data collection strictly routes through permitted connectors, respecting rate-limits, field-mask optimizations, and Google Maps Platform policies.
           </p>
         </div>
 
-        {/* Action buttons */}
+        {/* 9. Collection Summary */}
+        <div className="p-3 rounded-xl bg-surface-50 border border-surface-200/90 text-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+            Collection Summary
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+            <div>
+              <span className="text-surface-400 block">Preset</span>
+              <span className="font-semibold text-surface-800 truncate block">{activePreset.name}</span>
+            </div>
+            <div>
+              <span className="text-surface-400 block">Selected Columns</span>
+              <span className="font-semibold text-brand-700">{selectedColumns.length} fields</span>
+            </div>
+            <div>
+              <span className="text-surface-400 block">Target Volume</span>
+              <span className="font-semibold text-surface-800">{Number(targetCount || 0).toLocaleString()} vendors</span>
+            </div>
+            <div>
+              <span className="text-surface-400 block">Category</span>
+              <span className="font-semibold text-surface-800 truncate block">{category.trim() || 'Not set'}</span>
+            </div>
+            <div>
+              <span className="text-surface-400 block">Location</span>
+              <span className="font-semibold text-surface-800 truncate block">{location.trim() || 'Not set'}</span>
+            </div>
+            <div>
+              <span className="text-surface-400 block">Data Source</span>
+              <span className="font-semibold text-surface-800 truncate block">{selectedSourceLabel}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* 10. Start Collection Action Buttons */}
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-surface-100">
           <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
             Cancel
@@ -424,7 +572,7 @@ export function QuickCollectionModal({ isOpen, onClose, onJobCreated }) {
             disabled={!capabilityAudit.isValid}
             iconLeft={Play}
           >
-            Start Data Collection
+            Start Collection
           </Button>
         </div>
       </form>

@@ -25,6 +25,46 @@ export_bp = Blueprint('exports', __name__, url_prefix='/api/v1/exports')
 # In-memory export cache for multi-stage async downloads
 _export_cache: Dict[str, Dict[str, Any]] = {}
 
+# Bidirectional field alias map so older and newer vendor schemas export seamlessly
+EXPORT_FIELD_ALIASES: Dict[str, List[str]] = {
+    "phone_number": ["phone", "nationalPhoneNumber"],
+    "phone": ["phone_number"],
+    "full_address": ["address", "formattedAddress"],
+    "address": ["full_address"],
+    "google_rating": ["rating"],
+    "rating": ["google_rating"],
+    "total_reviews": ["review_count"],
+    "review_count": ["total_reviews"],
+    "google_maps_url": ["source_url"],
+    "source_url": ["google_maps_url"],
+    "image_url": ["image_1_url"],
+    "image_1_url": ["image_url"],
+    "source_id": ["place_id"],
+    "place_id": ["source_id"],
+}
+
+
+def _resolve_export_value(data: Dict[str, Any], key: str, label: str) -> Any:
+    """Safely resolves a vendor field using key, known aliases, custom_fields, or label."""
+    candidates = [key, *EXPORT_FIELD_ALIASES.get(key, [])]
+    custom_fields = data.get('custom_fields') if isinstance(data.get('custom_fields'), dict) else {}
+
+    for cand in candidates:
+        val = data.get(cand)
+        if val is not None and val != "":
+            return val
+        if custom_fields:
+            cf_val = custom_fields.get(cand)
+            if cf_val is not None and cf_val != "":
+                return cf_val
+
+    if custom_fields and label in custom_fields and custom_fields[label] is not None:
+        return custom_fields[label]
+    if label in data and data[label] is not None:
+        return data[label]
+    return ""
+
+
 @export_bp.route('', methods=['POST'])
 @require_auth
 def create_export():
@@ -50,6 +90,7 @@ def create_export():
     # Determine column schema configuration from collection snapshot or preset
     active_columns: List[Dict[str, Any]] = []
     collection_name: Optional[str] = None
+    has_configured_schema = False
 
     if collection_id:
         c_doc = db.collection('collections').document(collection_id).get()
@@ -57,23 +98,30 @@ def create_export():
             c_data = c_doc.to_dict() or {}
             collection_name = c_data.get('name') or c_data.get('category')
             preset_cols = c_data.get('preset_columns')
-            if isinstance(preset_cols, list):
+            if isinstance(preset_cols, list) and len(preset_cols) > 0:
                 active_columns = [dict(c) for c in preset_cols if isinstance(c, dict) and c.get('is_enabled', True)]
+                has_configured_schema = True
             elif c_data.get('preset_id'):
                 preset_id = preset_id or c_data.get('preset_id')
 
     if not active_columns and preset_id:
+        lookup_id = 'preset_required_data' if preset_id == 'preset_furniture_leads' else preset_id
         p_doc = db.collection('tablePresets').document(preset_id).get()
+        if (not p_doc or not getattr(p_doc, 'exists', False)) and lookup_id != preset_id:
+            p_doc = db.collection('tablePresets').document(lookup_id).get()
+
         if p_doc and getattr(p_doc, 'exists', True):
             p_data = p_doc.to_dict() or {}
             cols = p_data.get('columns', [])
             if isinstance(cols, list):
                 active_columns = [dict(c) for c in cols if isinstance(c, dict) and c.get('is_enabled', True)]
+                has_configured_schema = True
         else:
             from ..models.table_preset import INITIAL_PRESETS
-            matched = next((p for p in INITIAL_PRESETS if p.get('id') == preset_id), None)
+            matched = next((p for p in INITIAL_PRESETS if p.get('id') in (preset_id, lookup_id)), None)
             if matched and isinstance(matched.get('columns'), list):
                 active_columns = [dict(c) for c in matched['columns'] if isinstance(c, dict) and c.get('is_enabled', True)]
+                has_configured_schema = True
 
     # If no preset resolved, use standard default columns
     if not active_columns:
@@ -108,7 +156,7 @@ def create_export():
             if search:
                 q = search.strip().lower()
                 name = (data.get('business_name') or '').lower()
-                ph = data.get('phone') or ''
+                ph = data.get('phone_number') or data.get('phone') or ''
                 c = (data.get('city') or '').lower()
                 if q not in name and q not in ph and q not in c:
                     continue
@@ -126,19 +174,11 @@ def create_export():
                 if not k:
                     continue
                 label = str(col.get('label') or k)
-                val = data.get(k)
-                if val is None and k == 'source_id':
-                    val = data.get('place_id')
-                elif val is None and k == 'place_id':
-                    val = data.get('source_id')
-                if val is None and 'custom_fields' in data and isinstance(data['custom_fields'], dict):
-                    val = data['custom_fields'].get(k) or data['custom_fields'].get(label)
-                if val is None:
-                    val = data.get(label)
+                val = _resolve_export_value(data, str(k), label)
                 row[label] = "" if val is None else val
 
-            # Also populate any discovered custom keys
-            if 'custom_fields' in data and isinstance(data['custom_fields'], dict):
+            # Also populate discovered custom keys only when no configured collection/preset schema was active
+            if not has_configured_schema and 'custom_fields' in data and isinstance(data['custom_fields'], dict):
                 for cf_k, cf_v in data['custom_fields'].items():
                     if cf_k not in row:
                         row[cf_k] = "" if cf_v is None else cf_v
@@ -154,7 +194,7 @@ def create_export():
         if header_name and header_name not in ordered_headers:
             ordered_headers.append(header_name)
 
-    if not preset_id:
+    if not has_configured_schema:
         for extra_k in sorted(discovered_custom_keys):
             extra_header = str(extra_k).strip()
             if extra_header and extra_header not in ordered_headers:

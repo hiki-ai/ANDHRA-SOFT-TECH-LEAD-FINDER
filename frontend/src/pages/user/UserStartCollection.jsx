@@ -4,7 +4,7 @@
  * Enforces subscription-based lead extraction limits with live balance display.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   PlayCircle,
@@ -23,17 +23,37 @@ import {
 } from 'lucide-react';
 import { collectionService } from '@/services/collectionService';
 import { billingService } from '@/services/billingService';
+import { presetService } from '@/services/presetService';
+import { columnService } from '@/services/columnService';
+import {
+  CANONICAL_REQUIRED_DATA_PRESET,
+  buildRequiredDataColumns,
+  validateAndNormalizePreset,
+} from '@/utils/tableSchema';
+import { CollectionColumnSelector } from '@/components/collections/CollectionColumnSelector';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/common/Input';
 import { Loader } from '@/components/common/Loader';
 import { useToast } from '@/context/ToastContext';
+
+const USER_DRAFT_KEY = 'ast_user_start_collection_draft_v1';
 
 export function UserStartCollection() {
   const [category, setCategory] = useState('');
   const [location, setLocation] = useState('');
   const [targetCount, setTargetCount] = useState(100);
   const [source, setSource] = useState('google_places');
-  const [presetId, setPresetId] = useState('preset_furniture_leads');
+  const [presetId, setPresetId] = useState('preset_required_data');
+  const [presets, setPresets] = useState([CANONICAL_REQUIRED_DATA_PRESET]);
+  const [customColumns, setCustomColumns] = useState([]);
+  const [selectedColumnsByPreset, setSelectedColumnsByPreset] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(USER_DRAFT_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -67,8 +87,75 @@ export function UserStartCollection() {
       }
     }
     loadAllowance();
+
+    presetService.getPresets()
+      .then((res) => {
+        const list = res?.data || res || [];
+        const normalized = (Array.isArray(list) ? list : [])
+          .filter((p) => !(p.id === 'preset_furniture_leads' && (p.is_system !== false || p.name === 'Furniture Leads')))
+          .map((p) => validateAndNormalizePreset(p));
+        if (isMounted && normalized.length > 0) {
+          setPresets(normalized);
+          const defPreset = normalized.find(
+            (p) => p.id === 'preset_required_data' || p.name === 'Required Data' || p.is_default
+          );
+          if (defPreset) setPresetId(defPreset.id);
+        }
+      })
+      .catch(() => {});
+
+    columnService.getColumns()
+      .then((cols) => {
+        if (isMounted && Array.isArray(cols)) setCustomColumns(cols);
+      })
+      .catch(() => {});
+
     return () => { isMounted = false; };
   }, []);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(USER_DRAFT_KEY, JSON.stringify(selectedColumnsByPreset));
+    } catch {
+      // ignore
+    }
+  }, [selectedColumnsByPreset]);
+
+  const activePreset = useMemo(() => {
+    return (
+      presets.find((p) => p.id === presetId) ||
+      presets.find((p) => p.id === 'preset_required_data' || p.is_default) ||
+      presets[0] ||
+      CANONICAL_REQUIRED_DATA_PRESET
+    );
+  }, [presets, presetId]);
+
+  const presetDefaultEnabled = useMemo(() => {
+    const cols = activePreset?.columns || buildRequiredDataColumns();
+    return cols.filter((c) => c.is_enabled);
+  }, [activePreset]);
+
+  const selectedColumns = useMemo(() => {
+    const override = selectedColumnsByPreset[activePreset.id];
+    const base = Array.isArray(override) && override.length > 0 ? override : presetDefaultEnabled;
+    if (base.some((c) => c.key === 'business_name')) {
+      return base.map((c, idx) => ({
+        ...c,
+        position: idx,
+        is_enabled: true,
+        is_required: c.key === 'business_name' ? true : Boolean(c.is_required),
+      }));
+    }
+    const req = buildRequiredDataColumns().find((c) => c.key === 'business_name');
+    return [{ ...req, position: 0, is_enabled: true, is_required: true }, ...base];
+  }, [selectedColumnsByPreset, activePreset, presetDefaultEnabled]);
+
+  const isColumnsCustomized = useMemo(() => {
+    return (
+      selectedColumns.map((c) => c.key).join(',') !==
+      presetDefaultEnabled.map((c) => c.key).join(',')
+    );
+  }, [selectedColumns, presetDefaultEnabled]);
 
   const d = dashboardData || {};
   const currentPlan = d.current_plan || (d.has_active_subscription ? 'Premium Plan' : 'Free Trial');
@@ -117,7 +204,8 @@ export function UserStartCollection() {
         location: location.trim(),
         target_count: numericCount,
         source,
-        preset_id: presetId,
+        preset_id: activePreset.id,
+        preset_columns: selectedColumns,
       });
 
       if (res.data?.adjustment_notice) {
@@ -315,6 +403,48 @@ export function UserStartCollection() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-surface-700 tracking-wide uppercase">
+                Table Preset
+              </label>
+              <select
+                value={activePreset.id}
+                onChange={(e) => setPresetId(e.target.value)}
+                className="w-full h-10 px-3.5 bg-white border border-surface-200 rounded-xl text-xs text-surface-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+              >
+                {presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}{p.is_default ? ' (Default)' : p.is_system ? ' (System)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <CollectionColumnSelector
+              activePreset={activePreset}
+              selectedColumns={selectedColumns}
+              onChangeSelectedColumns={(cols) =>
+                setSelectedColumnsByPreset((prev) => ({
+                  ...prev,
+                  [activePreset.id]: cols,
+                }))
+              }
+              customColumns={customColumns}
+              onCustomColumnCreated={(col) =>
+                setCustomColumns((prev) =>
+                  prev.some((c) => c.key === col.key) ? prev : [...prev, col]
+                )
+              }
+              onResetToPreset={() =>
+                setSelectedColumnsByPreset((prev) => {
+                  const next = { ...prev };
+                  delete next[activePreset.id];
+                  return next;
+                })
+              }
+              isCustomized={isColumnsCustomized}
+            />
+
             <Input
               label="Business Category / Industry"
               type="text"

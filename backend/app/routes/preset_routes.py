@@ -6,7 +6,7 @@ TABLE PRESETS & COLUMN CONFIGURATION REST API ROUTES
 Location: backend/app/routes/preset_routes.py
 
 Full CRUD operations for customizable table presets and column schemas
-persisted in Cloud Firestore. Supports idempotent initial presets (Furniture Leads),
+persisted in Cloud Firestore. Supports idempotent initial presets (Required Data),
 source capability audits, duplicate validation, and preset usage verification.
 ==============================================================================
 """
@@ -22,7 +22,7 @@ from ..models.table_preset import (
     DEFAULT_COLUMNS,
     INITIAL_PRESETS,
     VALID_DATA_TYPES,
-    build_furniture_leads_columns,
+    build_required_data_columns,
     build_all_columns,
 )
 
@@ -50,8 +50,9 @@ preset_bp = Blueprint('presets', __name__, url_prefix='/api/v1/presets')
 
 def _ensure_default_presets(db):
     """
-    Idempotently seeds canonical system presets (e.g. Furniture Leads)
-    into the Cloud Firestore 'tablePresets' collection if not already stored.
+    Idempotently seeds canonical system presets (e.g. Required Data)
+    into the Cloud Firestore 'tablePresets' collection if not already stored,
+    and cleans up the legacy system Furniture Leads doc if present.
     """
     col_ref = db.collection('tablePresets')
     for init_data in INITIAL_PRESETS:
@@ -64,6 +65,16 @@ def _ensure_default_presets(db):
             payload['created_at'] = now_iso
             payload['updated_at'] = now_iso
             col_ref.document(p_id).set(payload)
+
+    # Remove legacy system 'preset_furniture_leads' once 'preset_required_data' is seeded
+    legacy_doc = col_ref.document('preset_furniture_leads').get()
+    if legacy_doc and getattr(legacy_doc, 'exists', False):
+        legacy_data = legacy_doc.to_dict() or {}
+        if legacy_data.get('is_system', True) or legacy_data.get('name') == 'Furniture Leads':
+            try:
+                col_ref.document('preset_furniture_leads').delete()
+            except Exception as e:
+                print(f"[PresetRoutes] Legacy preset cleanup notice: {e}")
 
 
 @preset_bp.route('', methods=['GET'])
@@ -108,6 +119,10 @@ def get_preset(preset_id):
 
     doc_ref = db.collection('tablePresets').document(preset_id)
     doc = doc_ref.get()
+    if (not doc or not getattr(doc, 'exists', True) or not doc.to_dict()) and preset_id == 'preset_furniture_leads':
+        preset_id = 'preset_required_data'
+        doc_ref = db.collection('tablePresets').document(preset_id)
+        doc = doc_ref.get()
     if not doc or not getattr(doc, 'exists', True) or not doc.to_dict():
         return jsonify({
             "success": False,
@@ -149,8 +164,8 @@ def create_preset():
     # Parse and validate columns
     raw_columns = payload.get('columns') or []
     if not isinstance(raw_columns, list) or len(raw_columns) == 0:
-        # Default to standard furniture leads columns if none provided
-        raw_columns = build_furniture_leads_columns()
+        # Default to standard Required Data columns if none provided
+        raw_columns = build_required_data_columns()
 
     # Validate duplicate column keys and labels
     seen_keys = set()
@@ -244,6 +259,10 @@ def update_preset(preset_id):
     _ensure_default_presets(db)
     doc_ref = db.collection('tablePresets').document(preset_id)
     doc = doc_ref.get()
+    if (not doc or not getattr(doc, 'exists', True) or not doc.to_dict()) and preset_id == 'preset_furniture_leads':
+        preset_id = 'preset_required_data'
+        doc_ref = db.collection('tablePresets').document(preset_id)
+        doc = doc_ref.get()
 
     if not doc or not getattr(doc, 'exists', True) or not doc.to_dict():
         return jsonify({
@@ -368,6 +387,10 @@ def delete_preset(preset_id):
     db = get_firestore_db()
     doc_ref = db.collection('tablePresets').document(preset_id)
     doc = doc_ref.get()
+    if (not doc or not getattr(doc, 'exists', True) or not doc.to_dict()) and preset_id == 'preset_furniture_leads':
+        preset_id = 'preset_required_data'
+        doc_ref = db.collection('tablePresets').document(preset_id)
+        doc = doc_ref.get()
 
     if not doc or not getattr(doc, 'exists', True) or not doc.to_dict():
         return jsonify({
@@ -378,14 +401,14 @@ def delete_preset(preset_id):
     data = doc.to_dict()
 
     # Prevent deleting system default presets unless forced/reset
-    if data.get('is_system') and preset_id == 'preset_furniture_leads':
+    if data.get('is_system') and preset_id in ('preset_required_data', 'preset_furniture_leads'):
         force = request.args.get('force', '').lower() == 'true'
         if not force:
             return jsonify({
                 "success": False,
                 "error": {
                     "code": "SYSTEM_PRESET_PROTECTED",
-                    "message": "The system default 'Furniture Leads' preset cannot be permanently deleted. You can reset it to default instead."
+                    "message": "The system default 'Required Data' preset cannot be permanently deleted. You can reset it to default instead."
                 }
             }), 400
 
@@ -433,9 +456,16 @@ def reset_default_presets():
         payload['updated_at'] = now_iso
         col_ref.document(p_id).set(payload)
 
+    try:
+        legacy_doc = col_ref.document('preset_furniture_leads').get()
+        if legacy_doc and getattr(legacy_doc, 'exists', False):
+            col_ref.document('preset_furniture_leads').delete()
+    except Exception:
+        pass
+
     return jsonify({
         "success": True,
-        "message": "Default presets (including 'Furniture Leads') initialized successfully."
+        "message": "Default presets (including 'Required Data') initialized successfully."
     })
 
 
